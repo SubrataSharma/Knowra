@@ -33,6 +33,7 @@ dependencies {
     implementation(projects.core.designsystem)
     implementation(projects.core.datastore)
     implementation(projects.core.firebase)
+    implementation(projects.core.ai)
 
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)

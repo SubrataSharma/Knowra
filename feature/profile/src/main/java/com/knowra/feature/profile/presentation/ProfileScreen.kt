@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.WorkspacePremium
+import com.knowra.core.ai.usage.DailyUsageStats
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -54,6 +55,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.knowra.core.designsystem.components.KnowraCard
 import com.knowra.core.designsystem.components.KnowraTopAppBar
 import com.knowra.core.firebase.auth.AuthUser
@@ -62,11 +65,13 @@ import com.knowra.core.firebase.auth.AuthUser
 @Composable
 fun ProfileScreen(
     currentUser: AuthUser? = null,
+    viewModel: ProfileViewModel = hiltViewModel(),
     onSignOut: () -> Unit = {},
     onDeleteAccount: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val usageStats by viewModel.usageStats.collectAsStateWithLifecycle()
 
     var isDailyBriefingEnabled by remember { mutableStateOf(true) }
     var preferOnDeviceRecognition by remember { mutableStateOf(true) }
@@ -175,15 +180,21 @@ fun ProfileScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            val percent = if (usageStats.maxDailyTokens > 0) {
+                                (usageStats.dailyTokenConsumption * 100f / usageStats.maxDailyTokens).toInt()
+                            } else 0
                             Text(
-                                text = "84,200 / 500,000 tokens (16%)",
+                                text = "${usageStats.dailyTokenConsumption} / ${usageStats.maxDailyTokens} tokens ($percent%)",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
                         Spacer(modifier = Modifier.height(6.dp))
+                        val progressFraction = if (usageStats.maxDailyTokens > 0) {
+                            (usageStats.dailyTokenConsumption.toFloat() / usageStats.maxDailyTokens).coerceIn(0f, 1f)
+                        } else 0f
                         LinearProgressIndicator(
-                            progress = { 0.168f },
+                            progress = { progressFraction },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(8.dp)
@@ -202,7 +213,7 @@ fun ProfileScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
-                                text = "14 requests",
+                                text = "${usageStats.totalRequestsToday} requests",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Medium
                             )
@@ -217,8 +228,9 @@ fun ProfileScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            val costFormatted = String.format("%.4f", usageStats.estimatedCostMicros / 1_000_000.0)
                             Text(
-                                text = "$0.021 USD",
+                                text = "$$costFormatted USD",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.Bold
