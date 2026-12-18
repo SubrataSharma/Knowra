@@ -11,9 +11,9 @@ import com.knowra.core.database.dao.ChatMessageDao
 import com.knowra.core.database.dao.ConversationDao
 import com.knowra.core.database.entity.ChatMessageEntity
 import com.knowra.core.database.entity.ConversationEntity
-import com.knowra.core.firebase.auth.AuthRepository
-import com.knowra.core.firebase.auth.AuthState
-import com.knowra.core.firebase.auth.AuthUser
+import com.knowra.core.common.auth.AuthRepository
+import com.knowra.core.common.auth.AuthState
+import com.knowra.core.common.auth.AuthUser
 import com.knowra.feature.chat.data.repository.ChatRepositoryImpl
 import com.knowra.feature.chat.domain.usecase.CreateConversationUseCase
 import com.knowra.feature.chat.domain.usecase.DeleteConversationUseCase

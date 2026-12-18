@@ -15,6 +15,13 @@ class KnowraApp : Application() {
     override fun onCreate() {
         super.onCreate()
         initFirebaseAppCheck()
+        scheduleBackgroundWorkers()
+    }
+
+    private fun scheduleBackgroundWorkers() {
+        runCatching {
+            com.knowra.core.common.notifications.DailyBriefingWorker.scheduleDailyBriefing(this)
+        }.onFailure { Log.w("KnowraApp", "Failed to schedule DailyBriefingWorker", it) }
     }
 
     private fun initFirebaseAppCheck() {

@@ -3,9 +3,9 @@ package com.knowra.feature.auth
 import android.content.ContextWrapper
 import com.knowra.core.common.AppError
 import com.knowra.core.common.Result
-import com.knowra.core.firebase.auth.AuthRepository
-import com.knowra.core.firebase.auth.AuthState
-import com.knowra.core.firebase.auth.AuthUser
+import com.knowra.core.common.auth.AuthRepository
+import com.knowra.core.common.auth.AuthState
+import com.knowra.core.common.auth.AuthUser
 import com.knowra.core.firebase.auth.GoogleSignInManager
 import com.knowra.feature.auth.domain.usecase.DeleteAccountUseCase
 import com.knowra.feature.auth.domain.usecase.ObserveAuthStateUseCase

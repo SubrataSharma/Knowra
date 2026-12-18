@@ -126,7 +126,8 @@ class ChatRepositoryImpl @Inject constructor(
                 verificationStatus = message.researchResponse?.evidenceStatus?.name,
                 timestamp = message.timestamp,
                 isSynced = false,
-                syncStatus = "PENDING"
+                syncStatus = "PENDING",
+                messageStatus = message.status.name
             )
             chatMessageDao.upsertMessage(entity)
             firestoreSyncManager?.let { sync ->
@@ -164,7 +165,8 @@ class ChatRepositoryImpl @Inject constructor(
             role = role,
             content = content,
             researchResponse = parsed,
-            timestamp = timestamp
+            timestamp = timestamp,
+            status = runCatching { com.knowra.feature.chat.domain.model.MessageStatus.valueOf(messageStatus) }.getOrDefault(com.knowra.feature.chat.domain.model.MessageStatus.COMPLETED)
         )
     }
 }

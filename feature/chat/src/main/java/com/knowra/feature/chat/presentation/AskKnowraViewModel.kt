@@ -171,6 +171,17 @@ class AskKnowraViewModel @Inject constructor(
                                 )
                             }
                         }
+                        is ResearchStreamEvent.Interrupted -> {
+                            _messages.update { current ->
+                                if (current.none { it.id == event.assistantMessage.id }) current + event.assistantMessage else current
+                            }
+                            _uiState.update {
+                                it.copy(
+                                    isGenerating = false,
+                                    currentStreamingText = ""
+                                )
+                            }
+                        }
                         is ResearchStreamEvent.Failed -> {
                             _uiState.update {
                                 it.copy(

@@ -4,7 +4,7 @@ import com.knowra.core.database.dao.FollowedTopicDao
 import com.knowra.core.database.dao.KnowledgeBaseDao
 import com.knowra.core.database.entity.DevelopmentEntity
 import com.knowra.core.database.entity.FollowedTopicEntity
-import com.knowra.core.firebase.auth.AuthRepository
+import com.knowra.core.common.auth.AuthRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow

@@ -52,7 +52,14 @@ data class SourceEntity(
     val title: String,
     val publisher: String,
     val url: String?,
-    val isPeerReviewed: Boolean
+    val isPeerReviewed: Boolean = false,
+    val canonicalUrl: String? = null,
+    val originalUrl: String? = null,
+    val author: String? = null,
+    val contentHash: String? = null,
+    val retrievedAt: Long = System.currentTimeMillis(),
+    val sourceType: String = "WEB_PAGE",
+    val retrievalStatus: String = "SUCCESS"
 )
 
 @Entity(

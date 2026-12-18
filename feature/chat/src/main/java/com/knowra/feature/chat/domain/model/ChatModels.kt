@@ -2,6 +2,13 @@ package com.knowra.feature.chat.domain.model
 
 import com.knowra.core.ai.contract.ResearchResponse
 
+enum class MessageStatus {
+    COMPLETED,
+    STREAMING,
+    INTERRUPTED,
+    FAILED
+}
+
 data class Conversation(
     val id: String,
     val userId: String,
@@ -21,5 +28,6 @@ data class Message(
     val content: String,
     val researchResponse: ResearchResponse? = null,
     val timestamp: Long,
-    val isStreaming: Boolean = false
+    val isStreaming: Boolean = false,
+    val status: MessageStatus = MessageStatus.COMPLETED
 )

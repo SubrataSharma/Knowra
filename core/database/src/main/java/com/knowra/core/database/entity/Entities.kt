@@ -58,7 +58,8 @@ data class ChatMessageEntity(
     val timestamp: Long,
     val isAudioAvailable: Boolean = false,
     val isSynced: Boolean = false,
-    val syncStatus: String = "SYNCED"
+    val syncStatus: String = "SYNCED",
+    val messageStatus: String = "COMPLETED"
 )
 
 @Entity(

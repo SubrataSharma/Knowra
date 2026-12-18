@@ -9,6 +9,8 @@ import com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException
 import com.knowra.core.common.AppError
 import com.knowra.core.common.ErrorMapper
 import com.knowra.core.common.Result
+import com.knowra.core.common.auth.AuthState
+import com.knowra.core.common.auth.AuthUser
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow

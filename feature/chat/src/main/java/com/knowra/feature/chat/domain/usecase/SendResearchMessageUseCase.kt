@@ -10,9 +10,8 @@ import com.knowra.core.ai.prompt.PromptManager
 import com.knowra.core.ai.usage.TokenUsageTracker
 import com.knowra.core.common.AppError
 import com.knowra.core.common.Result
+import com.knowra.core.common.auth.AuthRepository
 import com.knowra.core.database.dao.UserMemoryDao
-import com.knowra.core.database.entity.UserMemoryEntity
-import com.knowra.core.firebase.auth.AuthRepository
 import com.knowra.feature.chat.domain.model.Conversation
 import com.knowra.feature.chat.domain.model.Message
 import com.knowra.feature.chat.domain.repository.ChatRepository
@@ -27,6 +26,7 @@ sealed interface ResearchStreamEvent {
     data class UserMessageCreated(val userMessage: Message, val conversation: Conversation) : ResearchStreamEvent
     data class StreamingChunk(val accumulatedText: String) : ResearchStreamEvent
     data class Completed(val assistantMessage: Message) : ResearchStreamEvent
+    data class Interrupted(val assistantMessage: Message) : ResearchStreamEvent
     data class Failed(val error: AppError, val cause: Throwable? = null) : ResearchStreamEvent
 }
 
@@ -98,7 +98,11 @@ class SendResearchMessageUseCase @Inject constructor(
             content = trimmedPrompt,
             timestamp = now
         )
-        chatRepository.saveMessage(userMessage)
+        val saveUserMsgResult = chatRepository.saveMessage(userMessage)
+        if (saveUserMsgResult is Result.Failure) {
+            emit(ResearchStreamEvent.Failed(saveUserMsgResult.error, saveUserMsgResult.cause))
+            return@flow
+        }
         emit(ResearchStreamEvent.UserMessageCreated(userMessage, conversation))
 
         // 4. Conversation history loading & context construction
@@ -178,12 +182,13 @@ class SendResearchMessageUseCase @Inject constructor(
                     conversationId = conversation.id,
                     userId = userId,
                     role = "ASSISTANT",
-                    content = "$partialText\n\n[Research stopped by user]",
+                    content = "$partialText\n\n[Research interrupted by user]",
                     researchResponse = AIResponseParser.parse(partialText),
-                    timestamp = System.currentTimeMillis()
+                    timestamp = System.currentTimeMillis(),
+                    status = com.knowra.feature.chat.domain.model.MessageStatus.INTERRUPTED
                 )
                 chatRepository.saveMessage(interrupted)
-                emit(ResearchStreamEvent.Completed(interrupted))
+                emit(ResearchStreamEvent.Interrupted(interrupted))
             }
             throw e
         } catch (e: Exception) {

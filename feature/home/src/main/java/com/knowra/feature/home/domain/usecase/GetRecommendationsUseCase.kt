@@ -3,7 +3,7 @@ package com.knowra.feature.home.domain.usecase
 import com.knowra.core.database.dao.FollowedTopicDao
 import com.knowra.core.database.dao.KnowledgeBaseDao
 import com.knowra.core.database.entity.TopicEntity
-import com.knowra.core.firebase.auth.AuthRepository
+import com.knowra.core.common.auth.AuthRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emptyFlow

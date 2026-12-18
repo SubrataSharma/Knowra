@@ -2,7 +2,7 @@ package com.knowra.feature.chat.domain.usecase
 
 import com.knowra.core.common.AppError
 import com.knowra.core.common.Result
-import com.knowra.core.firebase.auth.AuthRepository
+import com.knowra.core.common.auth.AuthRepository
 import com.knowra.feature.chat.domain.model.Conversation
 import com.knowra.feature.chat.domain.model.Message
 import com.knowra.feature.chat.domain.repository.ChatRepository

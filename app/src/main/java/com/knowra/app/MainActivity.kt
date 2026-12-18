@@ -41,8 +41,8 @@ import com.knowra.app.navigation.KnowraDestination
 import com.knowra.app.navigation.KnowraNavHost
 import com.knowra.app.navigation.KnowraNavigationBar
 import com.knowra.core.designsystem.theme.KnowraTheme
-import com.knowra.core.firebase.auth.AuthState
-import com.knowra.core.firebase.auth.AuthUser
+import com.knowra.core.common.auth.AuthState
+import com.knowra.core.common.auth.AuthUser
 import com.knowra.feature.auth.presentation.AuthViewModel
 import com.knowra.feature.auth.presentation.LoginScreen
 import com.knowra.feature.auth.presentation.RegistrationScreen

@@ -194,11 +194,11 @@ class FirebaseGeminiProvider @Inject constructor(
     private fun createGenerativeModel(modelName: String, request: AIRequest): com.google.firebase.ai.GenerativeModel {
         val ai = Firebase.ai(
             backend = GenerativeBackend.googleAI(),
-            useLimitedUseAppCheckTokens = true
+            useLimitedUseAppCheckTokens = false
         )
 
-        // Enable Google Search Grounding for complex research or explicit request
-        val toolsList = if (request.tier == ModelTier.COMPLEX_RESEARCH || request.enableSearchGrounding) {
+        // Enable Google Search Grounding when explicitly requested
+        val toolsList = if (request.enableSearchGrounding) {
             listOf(Tool.googleSearch())
         } else {
             emptyList()
