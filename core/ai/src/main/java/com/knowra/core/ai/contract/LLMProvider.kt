@@ -32,7 +32,8 @@ data class AIRequest(
     val prompt: String,
     val history: List<AIHistoryMessage> = emptyList(),
     val systemInstruction: String? = null,
-    val tier: ModelTier = ModelTier.EVERYDAY_CONVERSATION
+    val tier: ModelTier = ModelTier.EVERYDAY_CONVERSATION,
+    val enableSearchGrounding: Boolean = false
 )
 
 interface LLMProvider {
@@ -42,4 +43,6 @@ interface LLMProvider {
     suspend fun checkAvailability(): ProviderStatus
     suspend fun generateContent(request: AIRequest): Result<String>
     fun generateContentStream(request: AIRequest): Flow<AIResponseChunk>
+    suspend fun countTokens(request: AIRequest): Result<Int>
+    suspend fun analyzeImageResearch(prompt: String, imageBytes: ByteArray, mimeType: String): Result<String>
 }

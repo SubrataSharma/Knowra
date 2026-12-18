@@ -36,6 +36,8 @@ data class ConversationEntity(
         )
     ],
     indices = [
+        Index(value = ["conversationId"]),
+        Index(value = ["userId"]),
         Index(value = ["conversationId", "userId"]),
         Index(value = ["userId", "timestamp"])
     ]
@@ -97,7 +99,8 @@ data class UserNoteEntity(
     val content: String,
     val createdAt: Long,
     val updatedAt: Long,
-    val isSynced: Boolean = false
+    val isSynced: Boolean = false,
+    val syncStatus: String = "SYNCED"
 )
 
 @Entity(
@@ -112,5 +115,6 @@ data class FollowedTopicEntity(
     val topicId: String,
     val topicName: String,
     val followedAt: Long,
-    val isSynced: Boolean = false
+    val isSynced: Boolean = false,
+    val syncStatus: String = "SYNCED"
 )

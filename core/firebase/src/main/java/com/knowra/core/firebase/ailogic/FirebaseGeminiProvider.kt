@@ -1,11 +1,17 @@
 package com.knowra.core.firebase.ailogic
 
 import android.content.Context
+import android.graphics.BitmapFactory
 import android.util.Log
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.Content
+import com.google.firebase.ai.type.FirebaseAIException
+import com.google.firebase.ai.type.GenerationConfig
 import com.google.firebase.ai.type.GenerativeBackend
+import com.google.firebase.ai.type.PublicPreviewAPI
+import com.google.firebase.ai.type.Tool
 import com.google.firebase.ai.type.content
 import com.knowra.core.ai.contract.AIRequest
 import com.knowra.core.ai.contract.AIResponseChunk
@@ -46,7 +52,8 @@ class FirebaseGeminiProvider @Inject constructor(
             availableModels = listOf(
                 modelConfig.conversationModel,
                 modelConfig.researchModel,
-                modelConfig.summarizationModel
+                modelConfig.summarizationModel,
+                modelConfig.extractionModel
             )
         )
     }
@@ -59,28 +66,22 @@ class FirebaseGeminiProvider @Inject constructor(
         }
 
         val modelName = modelConfig.getModelForTier(request.tier)
-        val fullPrompt = buildPromptWithHistory(request)
+        val contents = buildPromptContents(request)
 
         return try {
-            val ai = Firebase.ai(
-                backend = GenerativeBackend.googleAI(),
-                useLimitedUseAppCheckTokens = true
-            )
-
-            val generativeModel = ai.generativeModel(
-                modelName = modelName,
-                systemInstruction = request.systemInstruction?.let { sys -> content { text(sys) } }
-            )
-
-            val response = generativeModel.generateContent(fullPrompt)
+            val generativeModel = createGenerativeModel(modelName, request)
+            val response = generativeModel.generateContent(contents)
             val text = response.text
-            if (text != null) {
+            if (!text.isNullOrBlank()) {
                 Result.success(text)
             } else {
                 Result.failure(AppError.AIError.InferenceFailed("Received empty response from Gemini."))
             }
         } catch (e: CancellationException) {
             throw e
+        } catch (e: FirebaseAIException) {
+            Log.e(tag, "Firebase AI Exception during generateContent", e)
+            Result.failure(mapFirebaseAiException(e), e)
         } catch (e: Exception) {
             Log.e(tag, "Gemini content generation failed", e)
             val appError = ErrorMapper.fromThrowable(e)
@@ -94,22 +95,13 @@ class FirebaseGeminiProvider @Inject constructor(
         }
 
         val modelName = modelConfig.getModelForTier(request.tier)
-        val fullPrompt = buildPromptWithHistory(request)
-
-        val ai = Firebase.ai(
-            backend = GenerativeBackend.googleAI(),
-            useLimitedUseAppCheckTokens = true
-        )
-
-        val generativeModel = ai.generativeModel(
-            modelName = modelName,
-            systemInstruction = request.systemInstruction?.let { sys -> content { text(sys) } }
-        )
+        val contents = buildPromptContents(request)
+        val generativeModel = createGenerativeModel(modelName, request)
 
         var accumulatedPromptTokens = 0
         var accumulatedCandidateTokens = 0
 
-        val stream = generativeModel.generateContentStream(fullPrompt)
+        val stream = generativeModel.generateContentStream(contents)
         stream.collect { chunk ->
             val chunkText = chunk.text ?: ""
             val usage = chunk.usageMetadata?.let { meta ->
@@ -142,16 +134,109 @@ class FirebaseGeminiProvider @Inject constructor(
         )
     }
 
-    private fun buildPromptWithHistory(request: AIRequest): String {
-        if (request.history.isEmpty()) return request.prompt
-
-        val sb = StringBuilder()
-        for (msg in request.history.takeLast(6)) {
-            val roleName = if (msg.role == "USER") "User" else "Assistant"
-            sb.append("$roleName: ${msg.content}\n\n")
+    override suspend fun countTokens(request: AIRequest): Result<Int> {
+        if (!isFirebaseInitialized) {
+            return Result.failure(AppError.AIError.ProviderUnavailable(providerId, "Firebase is not initialized."))
         }
-        sb.append("User: ${request.prompt}")
-        return sb.toString()
+
+        val modelName = modelConfig.getModelForTier(request.tier)
+        val contents = buildPromptContents(request)
+
+        return try {
+            val generativeModel = createGenerativeModel(modelName, request)
+            val countResponse = generativeModel.countTokens(contents)
+            Result.success(countResponse.totalTokens)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(tag, "Failed to count tokens", e)
+            Result.failure(ErrorMapper.fromThrowable(e), e)
+        }
+    }
+
+    override suspend fun analyzeImageResearch(
+        prompt: String,
+        imageBytes: ByteArray,
+        mimeType: String
+    ): Result<String> {
+        if (!isFirebaseInitialized) {
+            return Result.failure(AppError.AIError.ProviderUnavailable(providerId, "Firebase is not initialized."))
+        }
+
+        val bitmap = BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size)
+            ?: return Result.failure(AppError.AIError.InferenceFailed("Failed to decode research image bytes."))
+
+        val modelName = modelConfig.getModelForTier(ModelTier.COMPLEX_RESEARCH)
+        val request = AIRequest(prompt = prompt, tier = ModelTier.COMPLEX_RESEARCH)
+
+        return try {
+            val generativeModel = createGenerativeModel(modelName, request)
+            val content = content {
+                image(bitmap)
+                text(prompt)
+            }
+            val response = generativeModel.generateContent(content)
+            val text = response.text
+            if (!text.isNullOrBlank()) {
+                Result.success(text)
+            } else {
+                Result.failure(AppError.AIError.InferenceFailed("No analysis returned for image."))
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(tag, "Image research analysis failed", e)
+            Result.failure(ErrorMapper.fromThrowable(e), e)
+        }
+    }
+
+    @OptIn(PublicPreviewAPI::class)
+    private fun createGenerativeModel(modelName: String, request: AIRequest): com.google.firebase.ai.GenerativeModel {
+        val ai = Firebase.ai(
+            backend = GenerativeBackend.googleAI(),
+            useLimitedUseAppCheckTokens = true
+        )
+
+        // Enable Google Search Grounding for complex research or explicit request
+        val toolsList = if (request.tier == ModelTier.COMPLEX_RESEARCH || request.enableSearchGrounding) {
+            listOf(Tool.googleSearch())
+        } else {
+            emptyList()
+        }
+
+        val maxTokens = if (request.tier == ModelTier.COMPLEX_RESEARCH) 4096 else 2048
+        val config = com.google.firebase.ai.type.generationConfig {
+            maxOutputTokens = maxTokens
+        }
+
+        return ai.generativeModel(
+            modelName = modelName,
+            generationConfig = config,
+            tools = toolsList,
+            systemInstruction = request.systemInstruction?.let { sys -> content { text(sys) } }
+        )
+    }
+
+    private fun buildPromptContents(request: AIRequest): List<Content> = buildList {
+        for (msg in request.history.takeLast(10)) {
+            val role = if (msg.role.equals("USER", ignoreCase = true)) "user" else "model"
+            add(content(role = role) { text(msg.content) })
+        }
+        add(content(role = "user") { text(request.prompt) })
+    }
+
+    private fun mapFirebaseAiException(e: FirebaseAIException): AppError.AIError {
+        val msg = e.message ?: ""
+        return when {
+            msg.contains("quota", ignoreCase = true) || msg.contains("resource_exhausted", ignoreCase = true) ->
+                AppError.AIError.QuotaExceeded()
+            msg.contains("blocked", ignoreCase = true) || msg.contains("safety", ignoreCase = true) ->
+                AppError.AIError.InferenceFailed("Research request was flagged by model safety filters. Please refine your query.")
+            msg.contains("rate", ignoreCase = true) ->
+                AppError.AIError.RateLimited()
+            else ->
+                AppError.AIError.InferenceFailed(msg)
+        }
     }
 
     private fun calculateCostMicros(modelName: String, promptTokens: Int, candidateTokens: Int): Long {

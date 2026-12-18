@@ -323,4 +323,16 @@ class FakeLLMProvider : LLMProvider {
             )
         )
     }
+
+    override suspend fun countTokens(request: AIRequest): Result<Int> {
+        return Result.success(50)
+    }
+
+    override suspend fun analyzeImageResearch(
+        prompt: String,
+        imageBytes: ByteArray,
+        mimeType: String
+    ): Result<String> {
+        return Result.success("Analyzed image: $prompt")
+    }
 }

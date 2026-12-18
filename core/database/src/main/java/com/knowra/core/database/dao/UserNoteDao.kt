@@ -16,9 +16,18 @@ interface UserNoteDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertNote(note: UserNoteEntity)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertNotes(notes: List<UserNoteEntity>)
+
     @Query("DELETE FROM user_notes WHERE id = :id AND userId = :userId")
     suspend fun deleteNote(id: String, userId: String)
 
     @Query("DELETE FROM user_notes WHERE userId = :userId")
     suspend fun clearUserNotes(userId: String)
+
+    @Query("SELECT * FROM user_notes WHERE userId = :userId AND isSynced = 0")
+    suspend fun getUnsyncedNotes(userId: String): List<UserNoteEntity>
+
+    @Query("UPDATE user_notes SET isSynced = 1, syncStatus = 'SYNCED' WHERE id = :id AND userId = :userId")
+    suspend fun markSynced(id: String, userId: String)
 }

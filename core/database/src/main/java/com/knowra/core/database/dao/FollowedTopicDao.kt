@@ -14,11 +14,23 @@ interface FollowedTopicDao {
     fun getFollowedTopics(userId: String): Flow<List<FollowedTopicEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun followTopic(item: FollowedTopicEntity)
+    suspend fun followTopic(topic: FollowedTopicEntity)
 
-    @Query("DELETE FROM followed_topics WHERE topicId = :topicId AND userId = :userId")
-    suspend fun unfollowTopic(topicId: String, userId: String)
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertFollowedTopics(topics: List<FollowedTopicEntity>)
+
+    @Query("DELETE FROM followed_topics WHERE userId = :userId AND topicId = :topicId")
+    suspend fun unfollowTopic(userId: String, topicId: String)
+
+    @Query("SELECT EXISTS(SELECT 1 FROM followed_topics WHERE userId = :userId AND topicId = :topicId)")
+    suspend fun isTopicFollowed(userId: String, topicId: String): Boolean
 
     @Query("DELETE FROM followed_topics WHERE userId = :userId")
     suspend fun clearUserFollowedTopics(userId: String)
+
+    @Query("SELECT * FROM followed_topics WHERE userId = :userId AND isSynced = 0")
+    suspend fun getUnsyncedFollowedTopics(userId: String): List<FollowedTopicEntity>
+
+    @Query("UPDATE followed_topics SET isSynced = 1, syncStatus = 'SYNCED' WHERE userId = :userId AND topicId = :topicId")
+    suspend fun markSynced(userId: String, topicId: String)
 }
