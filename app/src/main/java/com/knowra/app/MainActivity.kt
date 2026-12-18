@@ -72,6 +72,8 @@ class MainActivity : ComponentActivity() {
                     is AuthState.Authenticated -> {
                         KnowraMainApp(
                             currentUser = state.user,
+                            homeViewModel = androidx.hilt.navigation.compose.hiltViewModel(),
+                            profileViewModel = androidx.hilt.navigation.compose.hiltViewModel(),
                             onSignOut = { authViewModel.signOut() },
                             onDeleteAccount = { authViewModel.deleteAccount() }
                         )
@@ -79,6 +81,8 @@ class MainActivity : ComponentActivity() {
                     is AuthState.Anonymous -> {
                         KnowraMainApp(
                             currentUser = state.user,
+                            homeViewModel = androidx.hilt.navigation.compose.hiltViewModel(),
+                            profileViewModel = androidx.hilt.navigation.compose.hiltViewModel(),
                             onSignOut = { authViewModel.signOut() },
                             onDeleteAccount = { authViewModel.deleteAccount() }
                         )
@@ -165,6 +169,8 @@ fun KnowraMainApp(
     currentUser: AuthUser,
     onSignOut: () -> Unit,
     onDeleteAccount: () -> Unit,
+    homeViewModel: com.knowra.feature.home.presentation.HomeViewModel? = null,
+    profileViewModel: com.knowra.feature.profile.presentation.ProfileViewModel? = null,
     navController: NavHostController = rememberNavController()
 ) {
     val navBackStackEntry by navController.currentBackStackEntryAsState()
@@ -203,6 +209,8 @@ fun KnowraMainApp(
             currentUser = currentUser,
             onSignOut = onSignOut,
             onDeleteAccount = onDeleteAccount,
+            homeViewModel = homeViewModel,
+            profileViewModel = profileViewModel,
             modifier = Modifier.padding(innerPadding)
         )
     }

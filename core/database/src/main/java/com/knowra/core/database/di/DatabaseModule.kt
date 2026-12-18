@@ -57,4 +57,14 @@ object DatabaseModule {
     fun provideFollowedTopicDao(database: KnowraDatabase): FollowedTopicDao {
         return database.followedTopicDao()
     }
+
+    @Provides
+    fun provideKnowledgeBaseDao(database: KnowraDatabase): com.knowra.core.database.dao.KnowledgeBaseDao {
+        return database.knowledgeBaseDao()
+    }
+
+    @Provides
+    fun provideUserMemoryDao(database: KnowraDatabase): com.knowra.core.database.dao.UserMemoryDao {
+        return database.userMemoryDao()
+    }
 }

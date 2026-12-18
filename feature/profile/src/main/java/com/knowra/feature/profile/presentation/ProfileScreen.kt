@@ -65,13 +65,13 @@ import com.knowra.core.firebase.auth.AuthUser
 @Composable
 fun ProfileScreen(
     currentUser: AuthUser? = null,
-    viewModel: ProfileViewModel = hiltViewModel(),
+    viewModel: ProfileViewModel? = null,
     onSignOut: () -> Unit = {},
     onDeleteAccount: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val usageStats by viewModel.usageStats.collectAsStateWithLifecycle()
+    val usageStats = viewModel?.usageStats?.collectAsStateWithLifecycle()?.value ?: DailyUsageStats()
 
     var isDailyBriefingEnabled by remember { mutableStateOf(true) }
     var preferOnDeviceRecognition by remember { mutableStateOf(true) }

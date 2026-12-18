@@ -10,6 +10,8 @@ import com.knowra.core.ai.prompt.PromptManager
 import com.knowra.core.ai.usage.TokenUsageTracker
 import com.knowra.core.common.AppError
 import com.knowra.core.common.Result
+import com.knowra.core.database.dao.UserMemoryDao
+import com.knowra.core.database.entity.UserMemoryEntity
 import com.knowra.core.firebase.auth.AuthRepository
 import com.knowra.feature.chat.domain.model.Conversation
 import com.knowra.feature.chat.domain.model.Message
@@ -32,7 +34,8 @@ class SendResearchMessageUseCase @Inject constructor(
     private val chatRepository: ChatRepository,
     private val llmProvider: LLMProvider,
     private val authRepository: AuthRepository,
-    private val tokenUsageTracker: TokenUsageTracker
+    private val tokenUsageTracker: TokenUsageTracker,
+    private val userMemoryDao: UserMemoryDao? = null
 ) {
     private val contextManager = ContextManager(maxTurns = 10)
 
@@ -107,10 +110,22 @@ class SendResearchMessageUseCase @Inject constructor(
             pastMessages.map { AIHistoryMessage(role = it.role, content = it.content) }
         )
 
+        // 4b. Long-Term Memory Injection
+        val memoryFragments = runCatching {
+            userMemoryDao?.getUserMemoriesOnce(userId) ?: emptyList()
+        }.getOrDefault(emptyList())
+
+        val memoryInstruction = if (memoryFragments.isNotEmpty()) {
+            "\n\nPersistent Researcher Context & Memory:\n" +
+                    memoryFragments.take(5).joinToString("\n") { "- [${it.category}]: ${it.fact}" }
+        } else ""
+
+        val fullSystemInstruction = PromptManager.SYSTEM_RESEARCH_INSTRUCTION + memoryInstruction
+
         val request = AIRequest(
             prompt = trimmedPrompt,
             history = historyMessages,
-            systemInstruction = PromptManager.SYSTEM_RESEARCH_INSTRUCTION,
+            systemInstruction = fullSystemInstruction,
             tier = tier
         )
 

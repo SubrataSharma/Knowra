@@ -30,6 +30,7 @@ class FirestoreSyncManager @Inject constructor(
     private val savedResearchDao: SavedResearchDao,
     private val userNoteDao: UserNoteDao,
     private val followedTopicDao: FollowedTopicDao,
+    private val knowledgeRepository: FirestoreKnowledgeRepository? = null,
     @ApplicationContext private val context: Context
 ) {
     private val tag = "FirestoreSyncManager"
@@ -43,12 +44,14 @@ class FirestoreSyncManager @Inject constructor(
     suspend fun syncAll(userId: String): Result<Unit> {
         if (!isFirebaseInitialized) return Result.success(Unit)
 
+        val kbResult = knowledgeRepository?.syncKnowledgeBase() ?: Result.success(Unit)
         val convResult = syncConversations(userId)
         val researchResult = syncSavedResearch(userId)
         val notesResult = syncUserNotes(userId)
         val topicsResult = syncFollowedTopics(userId)
 
-        return if (convResult is Result.Failure) convResult
+        return if (kbResult is Result.Failure) kbResult
+        else if (convResult is Result.Failure) convResult
         else if (researchResult is Result.Failure) researchResult
         else if (notesResult is Result.Failure) notesResult
         else topicsResult

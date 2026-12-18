@@ -42,6 +42,9 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -74,34 +77,10 @@ data class ResearchRecommendation(
 fun HomeScreen(
     onNavigateToAskKnowra: (initialPrompt: String?) -> Unit,
     onNavigateToTopic: (topicId: String) -> Unit,
+    viewModel: HomeViewModel? = null,
     modifier: Modifier = Modifier
 ) {
-    val followedTopics = listOf(
-        "Reasoning Models",
-        "Transformer Context Windows",
-        "Multimodal Agents",
-        "Sparse Attention",
-        "AI Safety & Alignment"
-    )
-
-    val trendingDevelopments = listOf(
-        TrendingDevelopment(
-            id = "dev-1",
-            title = "Test-Time Compute Scaling Laws in Frontier Reasoning Models",
-            summary = "Recent evaluations confirm that increasing test-time compute through search and verification yields exponential reasoning improvements across mathematical benchmarks.",
-            topicTag = "Reasoning Models",
-            publishedDate = "2 hours ago",
-            evidenceStatus = EvidenceStatus.SUPPORTED
-        ),
-        TrendingDevelopment(
-            id = "dev-2",
-            title = "State Space Duality and Recurrent Attention Hybrids",
-            summary = "New hybrid architectures demonstrate sub-quadratic token processing while maintaining transformer-grade associative recall on long-sequence tests.",
-            topicTag = "Sparse Attention",
-            publishedDate = "Yesterday",
-            evidenceStatus = EvidenceStatus.SUPPORTED
-        )
-    )
+    val uiState = viewModel?.uiState?.collectAsStateWithLifecycle()?.value ?: HomeUiState()
 
     val recommendations = listOf(
         ResearchRecommendation(
@@ -302,7 +281,7 @@ fun HomeScreen(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "${followedTopics.size} active",
+                            text = "${uiState.followedTopics.size} active",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -311,11 +290,11 @@ fun HomeScreen(
                     LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        items(followedTopics) { topic ->
+                        items(uiState.followedTopics) { topic ->
                             FilterChip(
                                 selected = true,
-                                onClick = { onNavigateToAskKnowra("What are the latest developments in $topic?") },
-                                label = { Text(topic, style = MaterialTheme.typography.labelMedium) },
+                                onClick = { onNavigateToAskKnowra("What are the latest developments in ${topic.topicName}?") },
+                                label = { Text(topic.topicName, style = MaterialTheme.typography.labelMedium) },
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
                                     selectedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant
@@ -346,45 +325,56 @@ fun HomeScreen(
                 }
             }
 
-            items(trendingDevelopments) { dev ->
-                KnowraCard(
-                    onClick = { onNavigateToAskKnowra("Explain this development: ${dev.title}") }
-                ) {
-                    Column {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)
+            if (uiState.isBriefingLoading) {
+                item {
+                    Text(
+                        text = "Synthesizing latest research...",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(16.dp)
+                    )
+                }
+            } else {
+                items(uiState.dailyBriefing) { dev ->
+                    KnowraCard(
+                        onClick = { onNavigateToAskKnowra("Explain this development: ${dev.title}") }
+                    ) {
+                        Column {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)
+                                ) {
+                                    Text(
+                                        text = "Research Domain",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
                                 Text(
-                                    text = dev.topicTag,
+                                    text = "Recently",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
+                            Spacer(modifier = Modifier.height(8.dp))
                             Text(
-                                text = dev.publishedDate,
-                                style = MaterialTheme.typography.labelSmall,
+                                text = dev.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = dev.summary,
+                                style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = dev.title,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = dev.summary,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                     }
                 }
             }
@@ -440,10 +430,10 @@ fun HomeScreen(
                     }
                 }
             }
-
             item {
                 Spacer(modifier = Modifier.height(16.dp))
             }
         }
     }
 }
+
