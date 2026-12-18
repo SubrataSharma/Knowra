@@ -1,0 +1,70 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Authentication & Authorization Helper Functions
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // User-isolated private domain hierarchy
+    match /users/{userId} {
+      allow read, write: if isOwner(userId);
+
+      // User preferences subcollection
+      match /preferences/{prefId} {
+        allow read, write: if isOwner(userId);
+      }
+
+      // User conversations and nested messages
+      match /conversations/{conversationId} {
+        allow read, write: if isOwner(userId);
+
+        match /messages/{messageId} {
+          allow read, write: if isOwner(userId);
+        }
+      }
+
+      // Saved research items & bookmarks
+      match /savedResearch/{researchId} {
+        allow read, write: if isOwner(userId);
+      }
+
+      // User personal notes
+      match /notes/{noteId} {
+        allow read, write: if isOwner(userId);
+      }
+
+      // Followed research topics
+      match /followedTopics/{topicId} {
+        allow read, write: if isOwner(userId);
+      }
+    }
+
+    // Shared Curated Research Knowledge Base
+    // Read-only for authenticated clients; populated only via privileged backend services
+    match /domainPacks/{domainPackId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+
+      match /topics/{topicId} {
+        allow read: if isAuthenticated();
+        allow write: if false;
+
+        match /sources/{sourceId} {
+          allow read: if isAuthenticated();
+          allow write: if false;
+        }
+
+        match /developments/{developmentId} {
+          allow read: if isAuthenticated();
+          allow write: if false;
+        }
+      }
+    }
+  }
+}

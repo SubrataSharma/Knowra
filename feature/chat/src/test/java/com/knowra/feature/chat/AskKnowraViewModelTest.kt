@@ -1,0 +1,326 @@
+package com.knowra.feature.chat
+
+import com.knowra.core.ai.contract.AIRequest
+import com.knowra.core.ai.contract.AIResponseChunk
+import com.knowra.core.ai.contract.LLMProvider
+import com.knowra.core.ai.contract.ProviderStatus
+import com.knowra.core.ai.contract.TokenUsage
+import com.knowra.core.ai.usage.TokenUsageTracker
+import com.knowra.core.common.Result
+import com.knowra.core.database.dao.ChatMessageDao
+import com.knowra.core.database.dao.ConversationDao
+import com.knowra.core.database.entity.ChatMessageEntity
+import com.knowra.core.database.entity.ConversationEntity
+import com.knowra.core.firebase.auth.AuthRepository
+import com.knowra.core.firebase.auth.AuthState
+import com.knowra.core.firebase.auth.AuthUser
+import com.knowra.feature.chat.data.repository.ChatRepositoryImpl
+import com.knowra.feature.chat.domain.usecase.CreateConversationUseCase
+import com.knowra.feature.chat.domain.usecase.DeleteConversationUseCase
+import com.knowra.feature.chat.domain.usecase.ObserveConversationsUseCase
+import com.knowra.feature.chat.domain.usecase.ObserveMessagesUseCase
+import com.knowra.feature.chat.domain.usecase.SendResearchMessageUseCase
+import com.knowra.feature.chat.presentation.AskKnowraViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class AskKnowraViewModelTest {
+
+    private val testDispatcher = StandardTestDispatcher()
+    private val fakeAuthRepo = FakeAuthRepository()
+    private val fakeConversationDao = FakeConversationDao()
+    private val fakeChatMessageDao = FakeChatMessageDao()
+    private val fakeLlmProvider = FakeLLMProvider()
+    private val tokenUsageTracker = TokenUsageTracker()
+
+    private lateinit var chatRepository: ChatRepositoryImpl
+    private lateinit var viewModel: AskKnowraViewModel
+
+    @Before
+    fun setUp() = runTest {
+        Dispatchers.setMain(testDispatcher)
+        fakeAuthRepo.signInWithEmail("tester@knowra.ai", "pass123")
+        chatRepository = ChatRepositoryImpl(fakeConversationDao, fakeChatMessageDao)
+
+        viewModel = AskKnowraViewModel(
+            observeConversationsUseCase = ObserveConversationsUseCase(chatRepository, fakeAuthRepo),
+            observeMessagesUseCase = ObserveMessagesUseCase(chatRepository, fakeAuthRepo),
+            createConversationUseCase = CreateConversationUseCase(chatRepository, fakeAuthRepo),
+            deleteConversationUseCase = DeleteConversationUseCase(chatRepository, fakeAuthRepo),
+            sendResearchMessageUseCase = SendResearchMessageUseCase(
+                chatRepository = chatRepository,
+                llmProvider = fakeLlmProvider,
+                authRepository = fakeAuthRepo,
+                tokenUsageTracker = tokenUsageTracker
+            ),
+            tokenUsageTracker = tokenUsageTracker
+        )
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
+    @Test
+    fun sendMessage_persistsUserMessageAndStreamsAssistantResponse() = runTest {
+        viewModel.sendMessage("Explain sparse attention")
+        advanceUntilIdle()
+
+        val messages = viewModel.messages.value
+        assertEquals(2, messages.size)
+
+        assertEquals("USER", messages[0].role)
+        assertEquals("Explain sparse attention", messages[0].content)
+
+        assertEquals("ASSISTANT", messages[1].role)
+        assertTrue(messages[1].content.contains("Sparse attention models"))
+        assertNotNull(messages[1].researchResponse)
+    }
+
+    @Test
+    fun cancelGeneration_resetsGeneratingState() = runTest {
+        viewModel.sendMessage("Explain quantum computing")
+        viewModel.cancelGeneration()
+        advanceUntilIdle()
+
+        val uiState = viewModel.uiState.value
+        assertFalse(uiState.isGenerating)
+        assertEquals("", uiState.currentStreamingText)
+    }
+
+    @Test
+    fun quotaExceeded_setsErrorMessage() = runTest {
+        viewModel.tokenUsageTracker.recordUsage(300_000, 300_000)
+
+        viewModel.sendMessage("Another expensive query")
+        advanceUntilIdle()
+
+        val uiState = viewModel.uiState.value
+        assertNotNull(uiState.errorMessage)
+        assertTrue(uiState.errorMessage?.contains("quota") == true)
+    }
+}
+
+class FakeConversationDao : ConversationDao {
+    private val conversations = MutableStateFlow<Map<String, ConversationEntity>>(emptyMap())
+
+    override fun getConversations(userId: String): Flow<List<ConversationEntity>> {
+        return conversations.map { map ->
+            map.values.filter { it.userId == userId }.sortedByDescending { it.updatedAt }
+        }
+    }
+
+    override fun getConversationById(id: String, userId: String): Flow<ConversationEntity?> {
+        return conversations.map { map -> map[id]?.takeIf { it.userId == userId } }
+    }
+
+    override suspend fun getConversationByIdOnce(id: String, userId: String): ConversationEntity? {
+        return conversations.value[id]?.takeIf { it.userId == userId }
+    }
+
+    override suspend fun upsertConversation(conversation: ConversationEntity) {
+        conversations.value = conversations.value + (conversation.id to conversation)
+    }
+
+    override suspend fun upsertConversations(conversations: List<ConversationEntity>) {
+        this.conversations.value = this.conversations.value + conversations.associateBy { it.id }
+    }
+
+    override suspend fun deleteConversation(id: String, userId: String) {
+        if (conversations.value[id]?.userId == userId) {
+            conversations.value = conversations.value - id
+        }
+    }
+
+    override suspend fun updateSaveStatus(id: String, userId: String, isSaved: Boolean) {
+        val current = conversations.value[id]?.takeIf { it.userId == userId } ?: return
+        conversations.value = conversations.value + (id to current.copy(isSaved = isSaved))
+    }
+
+    override suspend fun getUnsyncedConversations(userId: String): List<ConversationEntity> {
+        return conversations.value.values.filter { it.userId == userId && !it.isSynced }
+    }
+
+    override suspend fun markSynced(id: String, userId: String) {
+        val current = conversations.value[id]?.takeIf { it.userId == userId } ?: return
+        conversations.value = conversations.value + (id to current.copy(isSynced = true, syncStatus = "SYNCED"))
+    }
+
+    override suspend fun updateSyncStatus(id: String, userId: String, status: String) {
+        val current = conversations.value[id]?.takeIf { it.userId == userId } ?: return
+        conversations.value = conversations.value + (id to current.copy(syncStatus = status))
+    }
+
+    override suspend fun clearUserConversations(userId: String) {
+        conversations.value = conversations.value.filterValues { it.userId != userId }
+    }
+}
+
+class FakeChatMessageDao : ChatMessageDao {
+    private val messages = MutableStateFlow<Map<String, ChatMessageEntity>>(emptyMap())
+
+    override fun getMessagesForConversation(conversationId: String, userId: String): Flow<List<ChatMessageEntity>> {
+        return messages.map { map ->
+            map.values.filter { it.conversationId == conversationId && it.userId == userId }.sortedBy { it.timestamp }
+        }
+    }
+
+    override suspend fun upsertMessage(message: ChatMessageEntity) {
+        messages.value = messages.value + (message.id to message)
+    }
+
+    override suspend fun upsertMessages(messages: List<ChatMessageEntity>) {
+        this.messages.value = this.messages.value + messages.associateBy { it.id }
+    }
+
+    override suspend fun deleteMessage(id: String, userId: String) {
+        if (messages.value[id]?.userId == userId) {
+            messages.value = messages.value - id
+        }
+    }
+
+    override suspend fun deleteMessagesForConversation(conversationId: String, userId: String) {
+        messages.value = messages.value.filterValues { !(it.conversationId == conversationId && it.userId == userId) }
+    }
+
+    override suspend fun getUnsyncedMessages(userId: String): List<ChatMessageEntity> {
+        return messages.value.values.filter { it.userId == userId && !it.isSynced }
+    }
+
+    override suspend fun markSynced(id: String, userId: String) {
+        val current = messages.value[id]?.takeIf { it.userId == userId } ?: return
+        messages.value = messages.value + (id to current.copy(isSynced = true, syncStatus = "SYNCED"))
+    }
+
+    override suspend fun updateSyncStatus(id: String, userId: String, status: String) {
+        val current = messages.value[id]?.takeIf { it.userId == userId } ?: return
+        messages.value = messages.value + (id to current.copy(syncStatus = status))
+    }
+
+    override suspend fun clearUserMessages(userId: String) {
+        messages.value = messages.value.filterValues { it.userId != userId }
+    }
+}
+
+class FakeAuthRepository : AuthRepository {
+    private val _authState = MutableStateFlow<AuthState>(AuthState.Unauthenticated)
+    override val authState: StateFlow<AuthState> = _authState
+
+    private var currentUser: AuthUser? = null
+
+    override fun getCurrentUserId(): String? = currentUser?.id
+
+    override fun getCurrentUser(): AuthUser? = currentUser
+
+    override fun isAuthenticated(): Boolean = currentUser != null
+
+    override suspend fun signInWithEmail(email: String, password: String): Result<AuthUser> {
+        val user = AuthUser(id = "user-123", email = email, displayName = "Researcher")
+        currentUser = user
+        _authState.value = AuthState.Authenticated(user)
+        return Result.success(user)
+    }
+
+    override suspend fun signUpWithEmail(
+        email: String,
+        password: String,
+        displayName: String
+    ): Result<AuthUser> {
+        val user = AuthUser(id = "user-new", email = email, displayName = displayName)
+        currentUser = user
+        _authState.value = AuthState.Authenticated(user)
+        return Result.success(user)
+    }
+
+    override suspend fun signInAnonymously(): Result<AuthUser> {
+        val guest = AuthUser(id = "guest-123", email = null, displayName = "Guest Researcher", isAnonymous = true)
+        currentUser = guest
+        _authState.value = AuthState.Anonymous(guest)
+        return Result.success(guest)
+    }
+
+    override suspend fun signInWithGoogle(idToken: String): Result<AuthUser> {
+        val googleUser = AuthUser(id = "google-123", email = "google@knowra.ai", displayName = "Google User")
+        currentUser = googleUser
+        _authState.value = AuthState.Authenticated(googleUser)
+        return Result.success(googleUser)
+    }
+
+    override suspend fun linkAnonymousAccountWithEmail(email: String, password: String): Result<AuthUser> {
+        val linked = AuthUser(id = "guest-123", email = email, displayName = "Linked User", isAnonymous = false)
+        currentUser = linked
+        _authState.value = AuthState.Authenticated(linked)
+        return Result.success(linked)
+    }
+
+    override suspend fun sendPasswordReset(email: String): Result<Unit> {
+        return Result.success(Unit)
+    }
+
+    override suspend fun signOut(): Result<Unit> {
+        currentUser = null
+        _authState.value = AuthState.Unauthenticated
+        return Result.success(Unit)
+    }
+
+    override suspend fun deleteAccount(passwordForReauth: String?): Result<Unit> {
+        signOut()
+        return Result.success(Unit)
+    }
+
+    override suspend fun getIdToken(forceRefresh: Boolean): Result<String> {
+        return Result.success("mock-firebase-id-token")
+    }
+}
+
+class FakeLLMProvider : LLMProvider {
+    override val providerId: String = "fake-provider"
+    override val providerName: String = "Fake LLM Provider for Testing"
+
+    var responseText: String = """
+        ## Direct Answer
+        Sparse attention models reduce complexity from O(N^2) to O(N sqrt(N)).
+        
+        ## Detailed Explanation
+        By attending only to a subset of tokens through sliding windows or block patterns.
+        
+        ### Key Findings
+        - Reduces GPU memory bandwidth pressure.
+    """.trimIndent()
+
+    override suspend fun checkAvailability(): ProviderStatus = ProviderStatus.Ready(listOf("test-model"))
+
+    override suspend fun generateContent(request: AIRequest): Result<String> {
+        return Result.success(responseText)
+    }
+
+    override fun generateContentStream(request: AIRequest): Flow<AIResponseChunk> = flow {
+        emit(AIResponseChunk(text = "Sparse attention models reduce complexity.", isComplete = false))
+        emit(
+            AIResponseChunk(
+                text = responseText,
+                isComplete = true,
+                tokenUsage = TokenUsage(promptTokens = 20, candidateTokens = 50, totalTokens = 70)
+            )
+        )
+    }
+}

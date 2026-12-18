@@ -1,0 +1,1 @@
+# Knowra Proguard rules

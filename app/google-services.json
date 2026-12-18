@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "873103657582",
+    "project_id": "dummy-project-59f52",
+    "storage_bucket": "dummy-project-59f52.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:873103657582:android:53d9c79a5ac4981d5fb47f",
+        "android_client_info": {
+          "package_name": "com.knowra.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "873103657582-v4mlcmr3nio0hp5pcb0u45j7jut5drqb.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.knowra.app",
+            "certificate_hash": "d4fe110ff6adeff88cdfaa2b076d69f74bda75fc"
+          }
+        },
+        {
+          "client_id": "873103657582-b5qt9urm4h55416sdc3t86c8o70kng6b.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAqP__1Bd4WN0taW2lEYBRANA77R3V5Mpk"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "873103657582-b5qt9urm4h55416sdc3t86c8o70kng6b.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

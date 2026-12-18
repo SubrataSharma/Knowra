@@ -1,0 +1,209 @@
+package com.knowra.app
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import com.knowra.app.navigation.KnowraDestination
+import com.knowra.app.navigation.KnowraNavHost
+import com.knowra.app.navigation.KnowraNavigationBar
+import com.knowra.core.designsystem.theme.KnowraTheme
+import com.knowra.core.firebase.auth.AuthState
+import com.knowra.core.firebase.auth.AuthUser
+import com.knowra.feature.auth.presentation.AuthViewModel
+import com.knowra.feature.auth.presentation.LoginScreen
+import com.knowra.feature.auth.presentation.RegistrationScreen
+import dagger.hilt.android.AndroidEntryPoint
+
+@AndroidEntryPoint
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+
+        setContent {
+            KnowraTheme {
+                val authViewModel: AuthViewModel = hiltViewModel()
+                val authState by authViewModel.authState.collectAsStateWithLifecycle()
+
+                when (val state = authState) {
+                    is AuthState.Initializing -> {
+                        AuthLoadingSplash()
+                    }
+                    is AuthState.Unauthenticated -> {
+                        AuthNavHost(viewModel = authViewModel)
+                    }
+                    is AuthState.Authenticating -> {
+                        AuthLoadingSplash()
+                    }
+                    is AuthState.Authenticated -> {
+                        KnowraMainApp(
+                            currentUser = state.user,
+                            onSignOut = { authViewModel.signOut() },
+                            onDeleteAccount = { authViewModel.deleteAccount() }
+                        )
+                    }
+                    is AuthState.Anonymous -> {
+                        KnowraMainApp(
+                            currentUser = state.user,
+                            onSignOut = { authViewModel.signOut() },
+                            onDeleteAccount = { authViewModel.deleteAccount() }
+                        )
+                    }
+                    is AuthState.AuthenticationError -> {
+                        AuthNavHost(viewModel = authViewModel)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun AuthLoadingSplash() {
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background
+    ) {
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(
+                    modifier = Modifier
+                        .size(64.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.AutoAwesome,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(36.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+                Text(
+                    text = "Knowra Intelligence",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+                CircularProgressIndicator(
+                    modifier = Modifier.size(24.dp),
+                    strokeWidth = 2.dp,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun AuthNavHost(
+    viewModel: AuthViewModel,
+    navController: NavHostController = rememberNavController()
+) {
+    NavHost(
+        navController = navController,
+        startDestination = "login"
+    ) {
+        composable("login") {
+            LoginScreen(
+                viewModel = viewModel,
+                onNavigateToRegister = { navController.navigate("register") },
+                onLoginSuccess = {}
+            )
+        }
+        composable("register") {
+            RegistrationScreen(
+                viewModel = viewModel,
+                onNavigateToLogin = { navController.popBackStack() },
+                onRegistrationSuccess = {}
+            )
+        }
+    }
+}
+
+@Composable
+fun KnowraMainApp(
+    currentUser: AuthUser,
+    onSignOut: () -> Unit,
+    onDeleteAccount: () -> Unit,
+    navController: NavHostController = rememberNavController()
+) {
+    val navBackStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = navBackStackEntry?.destination?.route
+
+    val currentDestination = remember(currentRoute) {
+        when {
+            currentRoute?.startsWith(KnowraDestination.HOME.route) == true -> KnowraDestination.HOME
+            currentRoute?.startsWith(KnowraDestination.EXPLORE.route) == true -> KnowraDestination.EXPLORE
+            currentRoute?.startsWith(KnowraDestination.ASK_KNOWRA.route) == true -> KnowraDestination.ASK_KNOWRA
+            currentRoute?.startsWith(KnowraDestination.LIBRARY.route) == true -> KnowraDestination.LIBRARY
+            currentRoute?.startsWith(KnowraDestination.PROFILE.route) == true -> KnowraDestination.PROFILE
+            else -> KnowraDestination.HOME
+        }
+    }
+
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        bottomBar = {
+            KnowraNavigationBar(
+                currentDestination = currentDestination,
+                onNavigateToDestination = { destination ->
+                    navController.navigate(destination.route) {
+                        popUpTo(navController.graph.findStartDestination().id) {
+                            saveState = true
+                        }
+                        launchSingleTop = true
+                        restoreState = true
+                    }
+                }
+            )
+        }
+    ) { innerPadding ->
+        KnowraNavHost(
+            navController = navController,
+            currentUser = currentUser,
+            onSignOut = onSignOut,
+            onDeleteAccount = onDeleteAccount,
+            modifier = Modifier.padding(innerPadding)
+        )
+    }
+}
