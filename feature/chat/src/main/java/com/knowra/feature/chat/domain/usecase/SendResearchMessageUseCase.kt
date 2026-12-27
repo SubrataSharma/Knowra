@@ -111,7 +111,8 @@ class SendResearchMessageUseCase @Inject constructor(
         }.getOrDefault(emptyList())
 
         val historyMessages = contextManager.compactHistory(
-            pastMessages.map { AIHistoryMessage(role = it.role, content = it.content) }
+            // The new question is sent as the prompt, so it must not be in the history as well.
+            pastMessages.filter { it.id != userMessage.id }.map { AIHistoryMessage(role = it.role, content = it.content) }
         )
 
         // 4b. Long-Term Memory Injection

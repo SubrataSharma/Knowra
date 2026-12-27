@@ -68,7 +68,8 @@ class AuthViewModel @Inject constructor(
             _uiState.update { it.copy(isLoading = true, generalError = null, emailError = null, passwordError = null) }
             val result = signInWithEmailUseCase(email, password)
             result.onSuccess {
-                _uiState.update { it.copy(isLoading = false) }
+                // Signed in: forget what was typed, so the password isn't there after signing out.
+                _uiState.value = AuthUiState()
                 onSuccess()
             }.onFailure { error, _ ->
                 _uiState.update {
@@ -93,7 +94,8 @@ class AuthViewModel @Inject constructor(
             _uiState.update { it.copy(isLoading = true, generalError = null, emailError = null, passwordError = null) }
             val result = signUpWithEmailUseCase(email, password, confirmPassword, name)
             result.onSuccess {
-                _uiState.update { it.copy(isLoading = false) }
+                // Signed in: forget what was typed, so the password isn't there after signing out.
+                _uiState.value = AuthUiState()
                 onSuccess()
             }.onFailure { error, _ ->
                 val msg = error.message
@@ -118,7 +120,8 @@ class AuthViewModel @Inject constructor(
             _uiState.update { it.copy(isLoading = true, generalError = null) }
             val result = signInAnonymouslyUseCase()
             result.onSuccess {
-                _uiState.update { it.copy(isLoading = false) }
+                // Signed in: forget what was typed, so the password isn't there after signing out.
+                _uiState.value = AuthUiState()
                 onSuccess()
             }.onFailure { error, _ ->
                 _uiState.update {
@@ -136,7 +139,8 @@ class AuthViewModel @Inject constructor(
             _uiState.update { it.copy(isLoading = true, generalError = null) }
             val result = signInWithGoogleUseCase(activityContext)
             result.onSuccess {
-                _uiState.update { it.copy(isLoading = false) }
+                // Signed in: forget what was typed, so the password isn't there after signing out.
+                _uiState.value = AuthUiState()
                 onSuccess()
             }.onFailure { error, _ ->
                 _uiState.update {
@@ -173,20 +177,16 @@ class AuthViewModel @Inject constructor(
         }
     }
 
-    fun deleteAccount(onSuccess: () -> Unit = {}) {
+    fun deleteAccount(onSuccess: () -> Unit = {}, onError: (String) -> Unit = {}) {
+        if (_uiState.value.isLoading) return
+        _uiState.update { it.copy(isLoading = true) }
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true) }
             val result = deleteAccountUseCase()
+            _uiState.update { it.copy(isLoading = false) }
             result.onSuccess {
-                _uiState.update { it.copy(isLoading = false) }
                 onSuccess()
             }.onFailure { error, _ ->
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        generalError = ErrorMapper.toUserFriendlyMessage(error)
-                    )
-                }
+                onError(ErrorMapper.toUserFriendlyMessage(error))
             }
         }
     }

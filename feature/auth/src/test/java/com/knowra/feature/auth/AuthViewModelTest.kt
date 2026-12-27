@@ -108,6 +108,18 @@ class AuthViewModelTest {
     }
 
     @Test
+    fun signIn_forgetsTheTypedEmailAndPassword() = runTest {
+        viewModel.onEmailChanged("researcher@knowra.ai")
+        viewModel.onPasswordChanged("securePassword123")
+
+        viewModel.signInWithEmail()
+        advanceUntilIdle()
+
+        assertEquals("", viewModel.uiState.value.email)
+        assertEquals("", viewModel.uiState.value.password)
+    }
+
+    @Test
     fun signUpWithEmail_passwordsDoNotMatch_setsGeneralError() = runTest {
         viewModel.onEmailChanged("researcher@knowra.ai")
         viewModel.onPasswordChanged("password123")

@@ -9,6 +9,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import javax.inject.Inject
 
 class GetFollowedTopicsUseCase @Inject constructor(
@@ -32,7 +33,7 @@ class GetDailyBriefingUseCase @Inject constructor(
 
         return followedTopicDao.getFollowedTopics(userId).flatMapLatest { topics ->
             if (topics.isEmpty()) {
-                emptyFlow()
+                flowOf(emptyList())
             } else {
                 val topicIds = topics.map { it.topicId }
                 knowledgeBaseDao.getRecentDevelopmentsForTopics(topicIds, limit = 5)

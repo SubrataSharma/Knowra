@@ -15,12 +15,12 @@ import com.knowra.core.common.auth.AuthRepository
 import com.knowra.core.common.auth.AuthState
 import com.knowra.core.common.auth.AuthUser
 import com.knowra.feature.chat.data.repository.ChatRepositoryImpl
-import com.knowra.feature.chat.domain.usecase.CreateConversationUseCase
 import com.knowra.feature.chat.domain.usecase.DeleteConversationUseCase
 import com.knowra.feature.chat.domain.usecase.ObserveConversationsUseCase
 import com.knowra.feature.chat.domain.usecase.ObserveMessagesUseCase
 import com.knowra.feature.chat.domain.usecase.SendResearchMessageUseCase
 import com.knowra.feature.chat.presentation.AskKnowraViewModel
+import com.knowra.feature.chat.presentation.VoicePhase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -63,7 +63,6 @@ class AskKnowraViewModelTest {
         viewModel = AskKnowraViewModel(
             observeConversationsUseCase = ObserveConversationsUseCase(chatRepository, fakeAuthRepo),
             observeMessagesUseCase = ObserveMessagesUseCase(chatRepository, fakeAuthRepo),
-            createConversationUseCase = CreateConversationUseCase(chatRepository, fakeAuthRepo),
             deleteConversationUseCase = DeleteConversationUseCase(chatRepository, fakeAuthRepo),
             sendResearchMessageUseCase = SendResearchMessageUseCase(
                 chatRepository = chatRepository,
@@ -105,6 +104,80 @@ class AskKnowraViewModelTest {
         val uiState = viewModel.uiState.value
         assertFalse(uiState.isGenerating)
         assertEquals("", uiState.currentStreamingText)
+    }
+
+    @Test
+    fun voiceConversation_sendsWhatWasHeard_speaksTheAnswer_thenListensAgain() = runTest {
+        viewModel.startListening()
+        assertEquals(VoicePhase.LISTENING, viewModel.uiState.value.voicePhase)
+
+        viewModel.onHeard("Explain sparse attention")
+        assertEquals(VoicePhase.THINKING, viewModel.uiState.value.voicePhase)
+        advanceUntilIdle()
+
+        assertEquals("Explain sparse attention", viewModel.messages.value.first().content)
+        assertEquals(VoicePhase.SPEAKING, viewModel.uiState.value.voicePhase)
+        assertTrue(viewModel.uiState.value.spokenAnswer.startsWith("Sparse attention models"))
+
+        viewModel.onAnswerSpoken()
+        assertEquals(VoicePhase.LISTENING, viewModel.uiState.value.voicePhase)
+    }
+
+    @Test
+    fun voiceConversation_sendsEarlierTurnsAsHistoryWithoutRepeatingTheQuestion() = runTest {
+        viewModel.startListening()
+        viewModel.onHeard("First question")
+        advanceUntilIdle()
+        viewModel.onAnswerSpoken()
+        viewModel.onHeard("Second question")
+        advanceUntilIdle()
+
+        val request = fakeLlmProvider.lastRequest!!
+        assertEquals("Second question", request.prompt)
+        assertTrue(request.history.any { it.content == "First question" })
+        assertFalse(request.history.any { it.content == "Second question" })
+    }
+
+    @Test
+    fun voiceConversation_endsWhenNoAnswerComes() = runTest {
+        viewModel.tokenUsageTracker.recordUsage(300_000, 300_000)
+        viewModel.startListening()
+        viewModel.onHeard("Another question")
+        advanceUntilIdle()
+
+        assertEquals(VoicePhase.OFF, viewModel.uiState.value.voicePhase)
+        assertNotNull(viewModel.uiState.value.errorMessage)
+    }
+
+    @Test
+    fun endVoiceConversation_whileThinking_stopsTheAnswer() = runTest {
+        viewModel.startListening()
+        viewModel.onHeard("Explain sparse attention")
+        viewModel.endVoiceConversation()
+        advanceUntilIdle()
+
+        assertEquals(VoicePhase.OFF, viewModel.uiState.value.voicePhase)
+        assertFalse(viewModel.uiState.value.isGenerating)
+    }
+
+    @Test
+    fun newChat_startsEmpty_andTheLastChatCanBeOpened() = runTest {
+        viewModel.sendMessage("Explain sparse attention")
+        advanceUntilIdle()
+        viewModel.startNewConversation()
+        advanceUntilIdle()
+        assertTrue(viewModel.messages.value.isEmpty())
+
+        viewModel.openLastConversation()
+        advanceUntilIdle()
+        assertEquals("Explain sparse attention", viewModel.messages.value.first().content)
+    }
+
+    @Test
+    fun typedQuestion_isNotSpoken() = runTest {
+        viewModel.sendMessage("Explain sparse attention")
+        advanceUntilIdle()
+        assertEquals(VoicePhase.OFF, viewModel.uiState.value.voicePhase)
     }
 
     @Test
@@ -296,6 +369,8 @@ class FakeLLMProvider : LLMProvider {
     override val providerId: String = "fake-provider"
     override val providerName: String = "Fake LLM Provider for Testing"
 
+    var lastRequest: AIRequest? = null
+
     var responseText: String = """
         ## Direct Answer
         Sparse attention models reduce complexity from O(N^2) to O(N sqrt(N)).
@@ -314,6 +389,7 @@ class FakeLLMProvider : LLMProvider {
     }
 
     override fun generateContentStream(request: AIRequest): Flow<AIResponseChunk> = flow {
+        lastRequest = request
         emit(AIResponseChunk(text = "Sparse attention models reduce complexity.", isComplete = false))
         emit(
             AIResponseChunk(

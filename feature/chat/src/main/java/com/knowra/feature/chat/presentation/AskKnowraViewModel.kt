@@ -9,7 +9,6 @@ import com.knowra.core.common.ErrorMapper
 import com.knowra.core.common.onFailure
 import com.knowra.core.common.onSuccess
 import com.knowra.feature.chat.domain.model.Message
-import com.knowra.feature.chat.domain.usecase.CreateConversationUseCase
 import com.knowra.feature.chat.domain.usecase.DeleteConversationUseCase
 import com.knowra.feature.chat.domain.usecase.ObserveConversationsUseCase
 import com.knowra.feature.chat.domain.usecase.ObserveMessagesUseCase
@@ -31,19 +30,24 @@ enum class ResearchMode(val title: String) {
     EXECUTIVE("Executive Brief")
 }
 
+/** The steps of a spoken conversation, which repeat until it ends: listen, think, speak, listen... */
+enum class VoicePhase { OFF, LISTENING, THINKING, SPEAKING }
+
 data class ChatScreenUiState(
     val activeConversationId: String? = null,
     val selectedMode: ResearchMode = ResearchMode.DEEP_RESEARCH,
     val isGenerating: Boolean = false,
     val currentStreamingText: String = "",
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val lastConversationId: String? = null,
+    val voicePhase: VoicePhase = VoicePhase.OFF,
+    val spokenAnswer: String = ""
 )
 
 @HiltViewModel
 class AskKnowraViewModel @Inject constructor(
     private val observeConversationsUseCase: ObserveConversationsUseCase,
     private val observeMessagesUseCase: ObserveMessagesUseCase,
-    private val createConversationUseCase: CreateConversationUseCase,
     private val deleteConversationUseCase: DeleteConversationUseCase,
     private val sendResearchMessageUseCase: SendResearchMessageUseCase,
     val tokenUsageTracker: TokenUsageTracker
@@ -63,15 +67,16 @@ class AskKnowraViewModel @Inject constructor(
     private var observeMessagesJob: Job? = null
 
     init {
-        // Observe existing conversations and auto-select latest
+        // The app opens ready for a new question. The latest chat is one tap away.
         viewModelScope.launch {
-            observeConversationsUseCase().collect { convList ->
-                val latest = convList.firstOrNull()
-                if (latest != null && activeConversationId.value == null) {
-                    selectConversation(latest.id)
-                }
+            observeConversationsUseCase().collect { conversations ->
+                _uiState.update { it.copy(lastConversationId = conversations.firstOrNull()?.id) }
             }
         }
+    }
+
+    fun openLastConversation() {
+        _uiState.value.lastConversationId?.let(::selectConversation)
     }
 
     fun selectConversation(conversationId: String) {
@@ -92,19 +97,13 @@ class AskKnowraViewModel @Inject constructor(
         _uiState.update { it.copy(selectedMode = mode) }
     }
 
-    fun startNewConversation(initialTitle: String = "Research Session") {
-        viewModelScope.launch {
-            cancelGeneration()
-            _messages.value = emptyList()
-            createConversationUseCase(initialTitle)
-                .onSuccess { conv ->
-                    selectConversation(conv.id)
-                    _uiState.update { it.copy(errorMessage = null) }
-                }
-                .onFailure { error, _ ->
-                    _uiState.update { it.copy(errorMessage = ErrorMapper.toUserFriendlyMessage(error)) }
-                }
-        }
+    /** Clears the screen. The new chat is saved once its first question is sent. */
+    fun startNewConversation() {
+        cancelGeneration()
+        observeMessagesJob?.cancel()
+        activeConversationId.value = null
+        _messages.value = emptyList()
+        _uiState.update { it.copy(activeConversationId = null, errorMessage = null) }
     }
 
     fun deleteCurrentConversation() {
@@ -121,6 +120,29 @@ class AskKnowraViewModel @Inject constructor(
                     _uiState.update { it.copy(errorMessage = ErrorMapper.toUserFriendlyMessage(error)) }
                 }
         }
+    }
+
+    /** Starts a spoken conversation, or interrupts the answer being read to ask the next question. */
+    fun startListening() {
+        if (_uiState.value.isGenerating) return
+        _uiState.update { it.copy(voicePhase = VoicePhase.LISTENING, errorMessage = null) }
+    }
+
+    /** Sends what was heard straight away. The answer will be read aloud. */
+    fun onHeard(question: String) {
+        if (_uiState.value.voicePhase != VoicePhase.LISTENING) return
+        _uiState.update { it.copy(voicePhase = VoicePhase.THINKING) }
+        sendMessage(question)
+    }
+
+    /** The answer was read to the end, so it's the user's turn again. */
+    fun onAnswerSpoken() {
+        if (_uiState.value.voicePhase == VoicePhase.SPEAKING) startListening()
+    }
+
+    fun endVoiceConversation() {
+        if (_uiState.value.voicePhase == VoicePhase.THINKING) cancelGeneration()
+        _uiState.update { it.copy(voicePhase = VoicePhase.OFF) }
     }
 
     fun sendMessage(prompt: String) {
@@ -165,9 +187,12 @@ class AskKnowraViewModel @Inject constructor(
                                 if (current.none { it.id == event.assistantMessage.id }) current + event.assistantMessage else current
                             }
                             _uiState.update {
+                                val isVoice = it.voicePhase == VoicePhase.THINKING
                                 it.copy(
                                     isGenerating = false,
-                                    currentStreamingText = ""
+                                    currentStreamingText = "",
+                                    voicePhase = if (isVoice) VoicePhase.SPEAKING else it.voicePhase,
+                                    spokenAnswer = if (isVoice) event.assistantMessage.spokenAnswer() else it.spokenAnswer
                                 )
                             }
                         }
@@ -212,9 +237,12 @@ class AskKnowraViewModel @Inject constructor(
                 }
             } finally {
                 _uiState.update {
+                    // Still thinking here means that no answer came, so there is nothing to read.
+                    val gotNoAnswer = it.voicePhase == VoicePhase.THINKING
                     it.copy(
                         isGenerating = false,
-                        currentStreamingText = ""
+                        currentStreamingText = "",
+                        voicePhase = if (gotNoAnswer) VoicePhase.OFF else it.voicePhase
                     )
                 }
             }

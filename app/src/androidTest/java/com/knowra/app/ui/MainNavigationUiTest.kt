@@ -1,13 +1,19 @@
 package com.knowra.app.ui
 
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.knowra.app.KnowraMainApp
+import com.knowra.app.navigation.KnowraDestination
 import com.knowra.core.designsystem.theme.KnowraTheme
 import com.knowra.core.firebase.auth.AuthUser
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -25,60 +31,50 @@ class MainNavigationUiTest {
         isAnonymous = false
     )
 
-    @Test
-    fun bottomNavigationBar_rendersAllFiveDestinations() {
+    @Before
+    fun showApp() {
+        // Starts on a screen that needs no Hilt ViewModel.
         composeTestRule.setContent {
             KnowraTheme {
                 KnowraMainApp(
                     currentUser = testUser,
                     onSignOut = {},
-                    onDeleteAccount = {}
+                    onDeleteAccount = {},
+                    startDestination = KnowraDestination.BRIEFING
                 )
             }
         }
+    }
 
-        composeTestRule.onNodeWithText("Home").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Explore").assertIsDisplayed()
+    private fun openMenu() = composeTestRule.onNodeWithContentDescription("Open menu").performClick()
+
+    @Test
+    fun menu_listsEveryScreenExceptProfile() {
+        composeTestRule.onNodeWithText("Explore").assertIsNotDisplayed()
+
+        openMenu()
+
         composeTestRule.onNodeWithText("Ask Knowra").assertIsDisplayed()
+        composeTestRule.onAllNodesWithText("Daily Briefing").assertCountEquals(2) // menu and title
+        composeTestRule.onNodeWithText("Explore").assertIsDisplayed()
         composeTestRule.onNodeWithText("Library").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Profile").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Profile").assertDoesNotExist()
     }
 
     @Test
-    fun navigatingToProfile_displaysUserInformationAndSettings() {
-        composeTestRule.setContent {
-            KnowraTheme {
-                KnowraMainApp(
-                    currentUser = testUser,
-                    onSignOut = {},
-                    onDeleteAccount = {}
-                )
-            }
-        }
+    fun profileButton_opensProfile() {
+        composeTestRule.onNodeWithContentDescription("Profile").performClick()
 
-        composeTestRule.onNodeWithText("Profile").performClick()
-
-        composeTestRule.onNodeWithText("Profile & Settings").assertIsDisplayed()
         composeTestRule.onNodeWithText("Dr. Subra").assertIsDisplayed()
         composeTestRule.onNodeWithText("researcher@knowra.ai").assertIsDisplayed()
-        composeTestRule.onNodeWithText("AI Usage & Quota Telemetry").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Native Voice Engine (STT & TTS)").assertIsDisplayed()
     }
 
     @Test
-    fun navigatingToExplore_displaysFrontierResearchHeader() {
-        composeTestRule.setContent {
-            KnowraTheme {
-                KnowraMainApp(
-                    currentUser = testUser,
-                    onSignOut = {},
-                    onDeleteAccount = {}
-                )
-            }
-        }
-
+    fun menu_opensExploreAndCloses() {
+        openMenu()
         composeTestRule.onNodeWithText("Explore").performClick()
 
-        composeTestRule.onNodeWithText("Explore Research").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Research Topics in this Pack").assertExists()
+        composeTestRule.onNodeWithText("Library").assertIsNotDisplayed()
     }
 }

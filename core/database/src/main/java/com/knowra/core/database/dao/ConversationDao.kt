@@ -1,9 +1,8 @@
 package com.knowra.core.database.dao
 
 import androidx.room.Dao
-import androidx.room.Insert
-import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Upsert
 import com.knowra.core.database.entity.ConversationEntity
 import kotlinx.coroutines.flow.Flow
 
@@ -19,10 +18,11 @@ interface ConversationDao {
     @Query("SELECT * FROM conversations WHERE id = :id AND userId = :userId LIMIT 1")
     suspend fun getConversationByIdOnce(id: String, userId: String): ConversationEntity?
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    // Not INSERT OR REPLACE: that deletes the old row first, which cascades to its chat messages.
+    @Upsert
     suspend fun upsertConversation(conversation: ConversationEntity)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertConversations(conversations: List<ConversationEntity>)
 
     @Query("DELETE FROM conversations WHERE id = :id AND userId = :userId")

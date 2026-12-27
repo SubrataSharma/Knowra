@@ -106,8 +106,11 @@ class FirestoreSyncManager @Inject constructor(
                 )
             }
 
-            if (remoteConversations.isNotEmpty()) {
-                conversationDao.upsertConversations(remoteConversations)
+            // Local edits made while this sync was running have not been pushed yet; keep them.
+            val pendingIds = conversationDao.getUnsyncedConversations(userId).map { it.id }.toSet()
+            val toStore = remoteConversations.filterNot { it.id in pendingIds }
+            if (toStore.isNotEmpty()) {
+                conversationDao.upsertConversations(toStore)
             }
 
             Result.success(Unit)

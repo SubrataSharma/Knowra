@@ -11,7 +11,9 @@ import com.knowra.core.common.ErrorMapper
 import com.knowra.core.common.Result
 import com.knowra.core.common.auth.AuthState
 import com.knowra.core.common.auth.AuthUser
+import com.knowra.core.firebase.firestore.FirestoreUserRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -21,7 +23,8 @@ import javax.inject.Singleton
 
 @Singleton
 class FirebaseAuthRepository @Inject constructor(
-    @ApplicationContext private val context: Context
+    @ApplicationContext private val context: Context,
+    private val userRepository: FirestoreUserRepository
 ) : AuthRepository {
 
     private val tag = "FirebaseAuthRepository"
@@ -225,14 +228,21 @@ class FirebaseAuthRepository @Inject constructor(
                 user.reauthenticate(credential).await()
             }
 
-            try {
-                user.delete().await()
-            } catch (e: FirebaseAuthRecentLoginRequiredException) {
-                return Result.failure(AppError.AuthError.RequiresRecentLogin(), e)
-            }
-
-            signOut()
-            Result.success(Unit)
+            // Both timestamps come from the server, so a wrong device clock does not matter.
+            val token = user.getIdToken(true).await()
+            deleteDataThenLogin(
+                isAnonymous = user.isAnonymous,
+                loginAgeSeconds = token.issuedAtTimestamp - token.authTimestamp,
+                deleteData = { userRepository.deleteUserData(user.uid) },
+                deleteLogin = {
+                    user.delete().await()
+                    signOut()
+                }
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: FirebaseAuthRecentLoginRequiredException) {
+            Result.failure(AppError.AuthError.RequiresRecentLogin(), e)
         } catch (e: Exception) {
             val appError = ErrorMapper.fromThrowable(e)
             Result.failure(appError, e)

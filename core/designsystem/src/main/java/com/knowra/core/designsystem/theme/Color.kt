@@ -1,60 +1,54 @@
 package com.knowra.core.designsystem.theme
 
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 
-// Light Theme Palette
-val KnowraLightPrimary = Color(0xFF1E40AF)
-val KnowraLightOnPrimary = Color(0xFFFFFFFF)
-val KnowraLightPrimaryContainer = Color(0xFFDBEAFE)
-val KnowraLightOnPrimaryContainer = Color(0xFF1E3A8A)
+// Knowra has a single, dark look: deep teal fading into indigo, with a violet-pink-orange accent.
+val KnowraBackground = Color(0xFF070419)
+val KnowraOnBackground = Color(0xFFF5F3FF)
+val KnowraSurface = Color(0xFF17142C)
+val KnowraSurfaceVariant = Color(0xFF221F3B)
+val KnowraOnSurfaceVariant = Color(0xFFABA7C4)
+val KnowraSurfaceRaised = Color(0xFF1D1A35)
+val KnowraOutline = Color(0xFF454160)
+val KnowraOutlineVariant = Color(0xFF2D2A47)
 
-val KnowraLightSecondary = Color(0xFF0F766E)
-val KnowraLightOnSecondary = Color(0xFFFFFFFF)
-val KnowraLightSecondaryContainer = Color(0xFFCCFBF1)
-val KnowraLightOnSecondaryContainer = Color(0xFF115E59)
+val KnowraPrimary = Color(0xFFCBA6FF)
+val KnowraOnPrimary = Color(0xFF230B45)
+val KnowraPrimaryContainer = Color(0xFF332358)
+val KnowraOnPrimaryContainer = Color(0xFFEFE3FF)
 
-val KnowraLightTertiary = Color(0xFF6D28D9)
-val KnowraLightOnTertiary = Color(0xFFFFFFFF)
-val KnowraLightTertiaryContainer = Color(0xFFEDE9FE)
-val KnowraLightOnTertiaryContainer = Color(0xFF4C1D95)
+val KnowraSecondary = Color(0xFFFF9DB4)
+val KnowraOnSecondary = Color(0xFF45081E)
+val KnowraSecondaryContainer = Color(0xFF302A55)
+val KnowraOnSecondaryContainer = Color(0xFFEAE4FF)
 
-val KnowraLightBackground = Color(0xFFF8FAFC)
-val KnowraLightOnBackground = Color(0xFF0F172A)
-val KnowraLightSurface = Color(0xFFFFFFFF)
-val KnowraLightOnSurface = Color(0xFF0F172A)
-val KnowraLightSurfaceVariant = Color(0xFFF1F5F9)
-val KnowraLightOnSurfaceVariant = Color(0xFF475569)
-val KnowraLightOutline = Color(0xFFCBD5E1)
-val KnowraLightOutlineVariant = Color(0xFFE2E8F0)
+val KnowraTertiary = Color(0xFF8FBBFF)
+val KnowraOnTertiary = Color(0xFF06264F)
+val KnowraTertiaryContainer = Color(0xFF1C2F57)
+val KnowraOnTertiaryContainer = Color(0xFFDCE8FF)
 
-// Dark Theme Palette
-val KnowraDarkPrimary = Color(0xFF60A5FA)
-val KnowraDarkOnPrimary = Color(0xFF002D6C)
-val KnowraDarkPrimaryContainer = Color(0xFF1E3A8A)
-val KnowraDarkOnPrimaryContainer = Color(0xFFDBEAFE)
+val KnowraError = Color(0xFFFF8F8F)
+val KnowraOnError = Color(0xFF4A0808)
+val KnowraErrorContainer = Color(0xFF4A1B2A)
+val KnowraOnErrorContainer = Color(0xFFFFDADC)
 
-val KnowraDarkSecondary = Color(0xFF2DD4BF)
-val KnowraDarkOnSecondary = Color(0xFF003732)
-val KnowraDarkSecondaryContainer = Color(0xFF0F766E)
-val KnowraDarkOnSecondaryContainer = Color(0xFFCCFBF1)
+// Accent
+val AccentViolet = Color(0xFFB45CFF)
+val AccentPink = Color(0xFFFF5FA2)
+val AccentOrange = Color(0xFFFF9A62)
+val AccentBlue = Color(0xFF5B8CFF)
 
-val KnowraDarkTertiary = Color(0xFFA78BFA)
-val KnowraDarkOnTertiary = Color(0xFF381E72)
-val KnowraDarkTertiaryContainer = Color(0xFF4C1D95)
-val KnowraDarkOnTertiaryContainer = Color(0xFFEDE9FE)
-
-val KnowraDarkBackground = Color(0xFF090D16)
-val KnowraDarkOnBackground = Color(0xFFF1F5F9)
-val KnowraDarkSurface = Color(0xFF0F172A)
-val KnowraDarkOnSurface = Color(0xFFF1F5F9)
-val KnowraDarkSurfaceVariant = Color(0xFF1E293B)
-val KnowraDarkOnSurfaceVariant = Color(0xFF94A3B8)
-val KnowraDarkOutline = Color(0xFF334155)
-val KnowraDarkOutlineVariant = Color(0xFF1E293B)
+val KnowraBackgroundBrush = Brush.verticalGradient(
+    0f to Color(0xFF06191F),
+    0.35f to Color(0xFF070B1C),
+    0.7f to KnowraBackground,
+    1f to Color(0xFF0E0628)
+)
+val KnowraAccentBrush = Brush.linearGradient(listOf(AccentViolet, AccentPink, AccentOrange))
+val KnowraAccentTextBrush = Brush.horizontalGradient(listOf(AccentOrange, AccentPink, AccentBlue))
 
 // Research Semantics Colors
-val EvidenceVerified = Color(0xFF10B981)
-val EvidenceUncertain = Color(0xFFF59E0B)
-val EvidenceConflicting = Color(0xFFEF4444)
-val CitationBadge = Color(0xFF3B82F6)
-val WaveformActive = Color(0xFF38BDF8)
+val EvidenceVerified = Color(0xFF34D399)
+val EvidenceUncertain = Color(0xFFFBBF24)
+val EvidenceConflicting = Color(0xFFF87171)
