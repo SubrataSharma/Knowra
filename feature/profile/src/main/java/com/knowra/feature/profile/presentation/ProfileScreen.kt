@@ -1,6 +1,8 @@
 package com.knowra.feature.profile.presentation
 
 import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -388,6 +390,18 @@ fun ProfileScreen(
                         }
                     }
                     Spacer(modifier = Modifier.height(12.dp))
+                    TextButton(
+                        onClick = {
+                            try {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(PRIVACY_POLICY)))
+                            } catch (e: ActivityNotFoundException) {
+                                showMessage("This phone has no browser to open the privacy policy.")
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Privacy policy", style = MaterialTheme.typography.labelSmall)
+                    }
                     OutlinedButton(
                         onClick = { showDeleteDialog = true },
                         shape = RoundedCornerShape(10.dp),
@@ -407,6 +421,8 @@ fun ProfileScreen(
         }
     }
 }
+
+private const val PRIVACY_POLICY = "https://github.com/SubrataSharma/Knowra/blob/main/docs/privacy-policy.md"
 
 /** Saves when the finger is lifted, not at every step on the way. */
 @Composable
