@@ -13,13 +13,19 @@ import com.knowra.core.ai.usage.TokenUsageTracker
 import com.knowra.core.common.Result
 import com.knowra.core.database.dao.ChatMessageDao
 import com.knowra.core.database.dao.ConversationDao
+import com.knowra.core.database.dao.FollowedTopicDao
+import com.knowra.core.database.dao.SavedResearchDao
+import com.knowra.core.database.entity.FollowedTopicEntity
+import com.knowra.core.database.entity.SavedResearchEntity
+import com.knowra.core.firebase.library.UserLibrary
+import com.knowra.feature.chat.presentation.AskStart
 import com.knowra.core.database.entity.ChatMessageEntity
 import com.knowra.core.database.entity.ConversationEntity
 import com.knowra.core.common.auth.AuthRepository
 import com.knowra.core.common.auth.AuthState
 import com.knowra.core.common.auth.AuthUser
 import com.knowra.feature.chat.data.repository.ChatRepositoryImpl
-import com.knowra.feature.chat.data.repository.decodeSourceNames
+import com.knowra.core.ai.parsing.decodeSourceNames
 import com.knowra.feature.chat.domain.model.MessageStatus
 import com.knowra.feature.chat.domain.usecase.DeleteConversationUseCase
 import com.knowra.feature.chat.domain.usecase.ObserveConversationsUseCase
@@ -37,6 +43,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -62,6 +69,8 @@ class AskKnowraViewModelTest {
 
     private lateinit var chatRepository: ChatRepositoryImpl
     private lateinit var viewModel: AskKnowraViewModel
+    private val library =
+        UserLibrary(FakeSavedResearchDao(), FakeFollowedTopicDao(), fakeConversationDao, fakeChatMessageDao, fakeAuthRepo)
 
     @Before
     fun setUp() = runTest {
@@ -79,7 +88,8 @@ class AskKnowraViewModelTest {
                 authRepository = fakeAuthRepo,
                 tokenUsageTracker = tokenUsageTracker
             ),
-            tokenUsageTracker = tokenUsageTracker
+            tokenUsageTracker = tokenUsageTracker,
+            library = library
         )
     }
 
@@ -248,6 +258,172 @@ class AskKnowraViewModelTest {
         assertNotNull(uiState.errorMessage)
         assertTrue(uiState.errorMessage?.contains("quota") == true)
     }
+
+    /** Says [words] and returns the reply. The conversation has to be listening or speaking. */
+    private fun TestScope.say(words: String): String {
+        viewModel.startListening()
+        viewModel.onHeard(words)
+        advanceUntilIdle()
+        return viewModel.uiState.value.spokenAnswer
+    }
+
+    @Test
+    fun saveThis_keepsTheLastAnswer_once_withoutAskingGemini() = runTest {
+        assertEquals("There's no answer to save yet.", say("Save this"))
+        say("Explain sparse attention")
+        val requests = fakeLlmProvider.requestCount
+
+        assertEquals("Saved to your library.", say("Save this, please."))
+        assertEquals("That's already in your library.", say("save that answer"))
+
+        val saved = library.savedAnswers().first().single()
+        assertEquals("Explain sparse attention", saved.title)
+        assertTrue(saved.directAnswer!!.startsWith("Sparse attention models"))
+        assertEquals(requests, fakeLlmProvider.requestCount)
+
+        // The bookmark takes it out again.
+        viewModel.toggleSaved(viewModel.messages.value.last())
+        advanceUntilIdle()
+        assertTrue(library.savedAnswers().first().isEmpty())
+    }
+
+    @Test
+    fun savedAnswer_isReadAloud_andItsChatContinues() = runTest {
+        say("Explain sparse attention")
+        say("save this")
+        val id = library.savedAnswers().first().single().id
+        viewModel.endVoiceConversation()
+        viewModel.startNewConversation()
+
+        viewModel.begin(AskStart.ReadSaved(id))
+        advanceUntilIdle()
+
+        assertEquals(VoicePhase.SPEAKING, viewModel.uiState.value.voicePhase)
+        assertTrue(viewModel.uiState.value.spokenAnswer.startsWith("Sparse attention models"))
+        assertEquals("Explain sparse attention", viewModel.messages.value.first().content)
+    }
+
+    @Test
+    fun savedAnswersAndTheLastChat_canBeOpenedByVoice() = runTest {
+        assertTrue(say("read my saved answer").startsWith("You haven't saved any answers yet."))
+        say("Explain sparse attention")
+        say("save this")
+        say("new chat")
+        assertTrue(viewModel.messages.value.isEmpty())
+
+        say("continue my last chat")
+        assertEquals("Explain sparse attention", viewModel.messages.value.first().content)
+        assertTrue(say("read my saved answer").startsWith("Sparse attention models"))
+        assertEquals(1, fakeLlmProvider.requestCount)
+    }
+
+    @Test
+    fun topics_canBeFollowedAndUnfollowedByVoice() = runTest {
+        assertTrue(say("What topics do I follow?").startsWith("You aren't following any topics yet."))
+        say("Follow quantum computing")
+        say("follow Quantum Computing")
+        say("follow gene editing")
+        assertEquals(2, library.topics().first().size)
+
+        assertEquals("You're no longer following gene editing.", say("Stop following gene editing"))
+        assertEquals("You weren't following gene editing.", say("unfollow gene editing"))
+        assertEquals("You follow quantum computing.", say("what topics do I follow"))
+        assertEquals(0, fakeLlmProvider.requestCount)
+    }
+
+    @Test
+    fun briefing_asksGeminiOnceADay_untilTheTopicsChange() = runTest {
+        assertTrue(say("Play my briefing").startsWith("You aren't following any topics yet."))
+        say("follow quantum computing")
+
+        assertTrue(say("play my briefing").startsWith("Sparse attention models"))
+        assertTrue(fakeLlmProvider.lastRequest!!.prompt.contains("quantum computing"))
+        assertEquals("Daily briefing", library.chats().first().single().title)
+        assertEquals(1, fakeLlmProvider.requestCount)
+
+        viewModel.endVoiceConversation()
+        viewModel.begin(AskStart.PlayBriefing)
+        advanceUntilIdle()
+        assertEquals(VoicePhase.SPEAKING, viewModel.uiState.value.voicePhase)
+        assertEquals(1, fakeLlmProvider.requestCount)
+
+        say("follow gene editing")
+        say("play my briefing")
+        assertEquals(2, fakeLlmProvider.requestCount)
+    }
+
+    @Test
+    fun goodbye_endsTheConversation() = runTest {
+        say("goodbye")
+        assertEquals(VoicePhase.OFF, viewModel.uiState.value.voicePhase)
+    }
+
+    @Test
+    fun clearingChats_emptiesTheOpenChat_andKeepsSavedAnswers() = runTest {
+        say("Explain sparse attention")
+        say("save this")
+        library.clearChats()
+        advanceUntilIdle()
+
+        assertTrue(viewModel.messages.value.isEmpty())
+        assertTrue(library.chats().first().isEmpty())
+        assertEquals(1, library.savedAnswers().first().size)
+    }
+
+    @Test
+    fun export_containsTopicsAnswersAndChats() = runTest {
+        say("follow quantum computing")
+        say("Explain sparse attention")
+        say("save this")
+        val text = library.export()
+
+        assertTrue(text.contains("- quantum computing"))
+        assertTrue(text.contains("SAVED ANSWERS (1)"))
+        assertTrue(text.contains("You: Explain sparse attention"))
+    }
+}
+
+class FakeSavedResearchDao : SavedResearchDao {
+    private val items = MutableStateFlow<List<SavedResearchEntity>>(emptyList())
+
+    override fun getSavedResearch(userId: String) = items.map { all -> all.filter { it.userId == userId }.sortedByDescending { it.savedAt } }
+    override suspend fun upsertSavedResearch(item: SavedResearchEntity) = upsertSavedResearchList(listOf(item))
+    override suspend fun upsertSavedResearchList(items: List<SavedResearchEntity>) {
+        val ids = items.map { it.id }
+        this.items.value = this.items.value.filter { it.id !in ids } + items
+    }
+    override suspend fun deleteSavedResearch(id: String, userId: String) {
+        items.value = items.value.filterNot { it.id == id && it.userId == userId }
+    }
+    override suspend fun getUnsyncedSavedResearch(userId: String) = items.value.filter { !it.isSynced }
+    override suspend fun markSynced(id: String, userId: String) = Unit
+    override suspend fun updateSyncStatus(id: String, userId: String, status: String) = Unit
+    override suspend fun deleteSyncedExcept(userId: String, remoteIds: List<String>) = Unit
+    override suspend fun clearUserSavedResearch(userId: String) {
+        items.value = items.value.filter { it.userId != userId }
+    }
+}
+
+class FakeFollowedTopicDao : FollowedTopicDao {
+    private val items = MutableStateFlow<List<FollowedTopicEntity>>(emptyList())
+
+    override fun getFollowedTopics(userId: String) = items.map { all -> all.filter { it.userId == userId } }
+    override suspend fun followTopic(topic: FollowedTopicEntity) = upsertFollowedTopics(listOf(topic))
+    override suspend fun upsertFollowedTopics(topics: List<FollowedTopicEntity>) {
+        val ids = topics.map { it.topicId }
+        items.value = items.value.filter { it.topicId !in ids } + topics
+    }
+    override suspend fun unfollowTopic(userId: String, topicId: String) {
+        items.value = items.value.filterNot { it.topicId == topicId && it.userId == userId }
+    }
+    override suspend fun isTopicFollowed(userId: String, topicId: String) =
+        items.value.any { it.topicId == topicId && it.userId == userId }
+    override suspend fun deleteSyncedExcept(userId: String, remoteIds: List<String>) = Unit
+    override suspend fun clearUserFollowedTopics(userId: String) {
+        items.value = items.value.filter { it.userId != userId }
+    }
+    override suspend fun getUnsyncedFollowedTopics(userId: String) = items.value.filter { !it.isSynced }
+    override suspend fun markSynced(userId: String, topicId: String) = Unit
 }
 
 class FakeConversationDao : ConversationDao {
@@ -290,7 +466,7 @@ class FakeConversationDao : ConversationDao {
         return conversations.value.values.filter { it.userId == userId && !it.isSynced }
     }
 
-    override suspend fun markSynced(id: String, userId: String) {
+    override suspend fun markSynced(id: String, userId: String, updatedAt: Long) {
         val current = conversations.value[id]?.takeIf { it.userId == userId } ?: return
         conversations.value = conversations.value + (id to current.copy(isSynced = true, syncStatus = "SYNCED"))
     }
@@ -306,6 +482,9 @@ class FakeConversationDao : ConversationDao {
 }
 
 class FakeChatMessageDao : ChatMessageDao {
+    override suspend fun getMessageOnce(id: String, userId: String): ChatMessageEntity? =
+        messages.value[id]?.takeIf { it.userId == userId }
+
     private val messages = MutableStateFlow<Map<String, ChatMessageEntity>>(emptyMap())
 
     override fun getMessagesForConversation(conversationId: String, userId: String): Flow<List<ChatMessageEntity>> {
@@ -426,7 +605,13 @@ class FakeLLMProvider : LLMProvider {
     override val providerId: String = "fake-provider"
     override val providerName: String = "Fake LLM Provider for Testing"
 
+    var requestCount = 0
+        private set
     var lastRequest: AIRequest? = null
+        set(value) {
+            field = value
+            requestCount++
+        }
     var stopsHalfway = false
 
     var responseText: String = """

@@ -1,6 +1,6 @@
 package com.knowra.feature.chat
 
-import com.knowra.feature.chat.presentation.answerText
+import com.knowra.core.designsystem.components.answerText
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

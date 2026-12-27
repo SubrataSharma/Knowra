@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withContext
+import java.time.LocalDate
 import java.util.UUID
 import javax.inject.Inject
 
@@ -45,7 +46,8 @@ class SendResearchMessageUseCase @Inject constructor(
     operator fun invoke(
         prompt: String,
         targetConversationId: String?,
-        tier: ModelTier
+        tier: ModelTier,
+        title: String? = null
     ): Flow<ResearchStreamEvent> = flow {
         // 1. Request validation
         val trimmedPrompt = prompt.trim()
@@ -67,29 +69,20 @@ class SendResearchMessageUseCase @Inject constructor(
         }
 
         val now = System.currentTimeMillis()
-        val conversation: Conversation = if (!targetConversationId.isNullOrBlank()) {
-            chatRepository.getConversationOnce(targetConversationId, userId)
-                ?: run {
-                    val newConvResult = chatRepository.createConversation(userId, trimmedPrompt.take(40).replace("\n", " ").trim())
-                    when (newConvResult) {
-                        is Result.Success -> newConvResult.data
-                        is Result.Failure -> {
-                            emit(ResearchStreamEvent.Failed(newConvResult.error, newConvResult.cause))
-                            return@flow
-                        }
-                        is Result.Loading -> return@flow
-                    }
-                }
-        } else {
-            val newConvResult = chatRepository.createConversation(userId, trimmedPrompt.take(40).replace("\n", " ").trim())
-            when (newConvResult) {
-                is Result.Success -> newConvResult.data
-                is Result.Failure -> {
-                    emit(ResearchStreamEvent.Failed(newConvResult.error, newConvResult.cause))
-                    return@flow
-                }
-                is Result.Loading -> return@flow
+        val existing = targetConversationId?.let { chatRepository.getConversationOnce(it, userId) }
+        val conversation = existing ?: when (
+            val created = chatRepository.createConversation(
+                userId = userId,
+                title = title ?: trimmedPrompt.take(60).replace("\n", " ").trim(),
+                id = targetConversationId ?: UUID.randomUUID().toString()
+            )
+        ) {
+            is Result.Success -> created.data
+            is Result.Failure -> {
+                emit(ResearchStreamEvent.Failed(created.error, created.cause))
+                return@flow
             }
+            is Result.Loading -> return@flow
         }
 
         // 3. User message created and immediately persisted
@@ -129,7 +122,7 @@ class SendResearchMessageUseCase @Inject constructor(
                     memoryFragments.take(5).joinToString("\n") { "- [${it.category}]: ${it.fact}" }
         } else ""
 
-        val fullSystemInstruction = PromptManager.SYSTEM_RESEARCH_INSTRUCTION + memoryInstruction
+        val fullSystemInstruction = PromptManager.researchInstruction(LocalDate.now()) + memoryInstruction
 
         val request = AIRequest(
             prompt = trimmedPrompt,

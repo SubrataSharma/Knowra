@@ -1,8 +1,10 @@
 package com.knowra.feature.chat.data.repository
 
 import com.knowra.core.ai.contract.EvidenceStatus
-import com.knowra.core.ai.contract.ResearchCitation
 import com.knowra.core.ai.contract.ResearchResponse
+import com.knowra.core.ai.parsing.decodeSourceNames
+import com.knowra.core.ai.parsing.encodeSourceNames
+import com.knowra.core.ai.parsing.toSavedList
 import com.knowra.core.common.AppError
 import com.knowra.core.common.Result
 import com.knowra.core.database.dao.ChatMessageDao
@@ -18,7 +20,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -61,10 +62,10 @@ class ChatRepositoryImpl @Inject constructor(
         return conversationDao.getConversationByIdOnce(conversationId, userId)?.toDomain()
     }
 
-    override suspend fun createConversation(userId: String, title: String): Result<Conversation> {
+    override suspend fun createConversation(userId: String, title: String, id: String): Result<Conversation> {
         val now = System.currentTimeMillis()
         val entity = ConversationEntity(
-            id = UUID.randomUUID().toString(),
+            id = id,
             userId = userId,
             title = title,
             createdAt = now,
@@ -137,8 +138,18 @@ class ChatRepositoryImpl @Inject constructor(
             )
             message.researchResponse?.let { answersWithLinks[message.id] = it }
             chatMessageDao.upsertMessage(entity)
+            conversationDao.getConversationByIdOnce(message.conversationId, message.userId)?.let {
+                conversationDao.upsertConversation(
+                    it.copy(
+                        updatedAt = message.timestamp.coerceAtLeast(it.updatedAt + 1),
+                        isSynced = false,
+                        syncStatus = "PENDING"
+                    )
+                )
+            }
+            // Pushes the conversation and its new messages.
             firestoreSyncManager?.let { sync ->
-                syncScope.launch { sync.syncMessages(message.conversationId, message.userId) }
+                syncScope.launch { sync.syncConversations(message.userId) }
             }
             Result.success(Unit)
         } catch (e: Exception) {
@@ -163,9 +174,9 @@ class ChatRepositoryImpl @Inject constructor(
             ResearchResponse(
                 directAnswer = answer,
                 detailedExplanation = detailedExplanation.orEmpty(),
-                keyFindings = keyFindingsJson.toList(),
+                keyFindings = keyFindingsJson.toSavedList(),
                 citations = sources.orEmpty(),
-                suggestedFollowUps = followUpsJson.toList(),
+                suggestedFollowUps = followUpsJson.toSavedList(),
                 // Older answers were rated on sources the model wrote itself, so their rating means nothing.
                 evidenceStatus = verificationStatus
                     ?.takeIf { sources != null }
@@ -184,22 +195,5 @@ class ChatRepositoryImpl @Inject constructor(
             timestamp = timestamp,
             status = runCatching { com.knowra.feature.chat.domain.model.MessageStatus.valueOf(messageStatus) }.getOrDefault(com.knowra.feature.chat.domain.model.MessageStatus.COMPLETED)
         )
-    }
-}
-
-private const val SEPARATOR = "||"
-private const val SEARCH_SOURCES = "search:"
-
-private fun String?.toList(): List<String> = this?.split(SEPARATOR)?.filter { it.isNotBlank() }.orEmpty()
-
-/** Saves the names of the sources, in order. The prefix tells them from the lists the model used to write itself. */
-internal fun encodeSourceNames(citations: List<ResearchCitation>): String =
-    SEARCH_SOURCES + citations.joinToString(SEPARATOR) { it.title.replace(SEPARATOR, " ") }
-
-/** Null if the sources didn't come from Google Search. */
-internal fun decodeSourceNames(saved: String?): List<ResearchCitation>? {
-    if (saved == null || !saved.startsWith(SEARCH_SOURCES)) return null
-    return saved.removePrefix(SEARCH_SOURCES).toList().mapIndexed { i, name ->
-        ResearchCitation(index = i + 1, sourceId = "web-${i + 1}", title = name, publisher = name)
     }
 }

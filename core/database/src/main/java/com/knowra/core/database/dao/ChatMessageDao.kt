@@ -13,6 +13,9 @@ interface ChatMessageDao {
     @Query("SELECT * FROM chat_messages WHERE conversationId = :conversationId AND userId = :userId ORDER BY timestamp ASC")
     fun getMessagesForConversation(conversationId: String, userId: String): Flow<List<ChatMessageEntity>>
 
+    @Query("SELECT * FROM chat_messages WHERE id = :id AND userId = :userId LIMIT 1")
+    suspend fun getMessageOnce(id: String, userId: String): ChatMessageEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertMessage(message: ChatMessageEntity)
 

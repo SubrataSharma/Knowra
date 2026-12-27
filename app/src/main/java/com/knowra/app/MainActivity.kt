@@ -19,9 +19,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerState
 import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.FabPosition
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalNavigationDrawer
@@ -52,14 +54,21 @@ import com.knowra.app.navigation.KnowraDestination
 import com.knowra.app.navigation.KnowraMainTopBar
 import com.knowra.app.navigation.KnowraMenu
 import com.knowra.app.navigation.KnowraNavHost
+import com.knowra.app.navigation.openAskKnowra
 import com.knowra.core.common.auth.AuthState
 import com.knowra.core.common.auth.AuthUser
+import com.knowra.core.designsystem.components.KnowraMicButton
 import com.knowra.core.designsystem.theme.KnowraAccentBrush
 import com.knowra.core.designsystem.theme.KnowraBackgroundBrush
 import com.knowra.core.designsystem.theme.KnowraTheme
 import com.knowra.feature.auth.presentation.AuthViewModel
 import com.knowra.feature.auth.presentation.LoginScreen
 import com.knowra.feature.auth.presentation.RegistrationScreen
+import com.knowra.feature.chat.presentation.AskStart
+import com.knowra.feature.home.presentation.HomeViewModel
+import com.knowra.feature.library.presentation.LibraryViewModel
+import com.knowra.feature.profile.presentation.ProfileViewModel
+import com.knowra.feature.research.presentation.ExploreViewModel
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
 
@@ -93,24 +102,8 @@ class MainActivity : ComponentActivity() {
                         is AuthState.Authenticating -> {
                             AuthLoadingSplash()
                         }
-                        is AuthState.Authenticated -> {
-                            KnowraMainApp(
-                                currentUser = state.user,
-                                homeViewModel = androidx.hilt.navigation.compose.hiltViewModel(),
-                                profileViewModel = androidx.hilt.navigation.compose.hiltViewModel(),
-                                onSignOut = { authViewModel.signOut() },
-                                onDeleteAccount = { deleteAccount(authViewModel) }
-                            )
-                        }
-                        is AuthState.Anonymous -> {
-                            KnowraMainApp(
-                                currentUser = state.user,
-                                homeViewModel = androidx.hilt.navigation.compose.hiltViewModel(),
-                                profileViewModel = androidx.hilt.navigation.compose.hiltViewModel(),
-                                onSignOut = { authViewModel.signOut() },
-                                onDeleteAccount = { deleteAccount(authViewModel) }
-                            )
-                        }
+                        is AuthState.Authenticated -> SignedInApp(state.user, authViewModel)
+                        is AuthState.Anonymous -> SignedInApp(state.user, authViewModel)
                         is AuthState.AuthenticationError -> {
                             AuthNavHost(viewModel = authViewModel)
                         }
@@ -118,6 +111,19 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    @Composable
+    private fun SignedInApp(user: AuthUser, authViewModel: AuthViewModel) {
+        KnowraMainApp(
+            currentUser = user,
+            homeViewModel = hiltViewModel(),
+            exploreViewModel = hiltViewModel(),
+            libraryViewModel = hiltViewModel(),
+            profileViewModel = hiltViewModel(),
+            onSignOut = { authViewModel.signOut() },
+            onDeleteAccount = { deleteAccount(authViewModel) }
+        )
     }
 
     private fun deleteAccount(authViewModel: AuthViewModel) {
@@ -202,8 +208,10 @@ fun KnowraMainApp(
     currentUser: AuthUser,
     onSignOut: () -> Unit,
     onDeleteAccount: () -> Unit,
-    homeViewModel: com.knowra.feature.home.presentation.HomeViewModel? = null,
-    profileViewModel: com.knowra.feature.profile.presentation.ProfileViewModel? = null,
+    homeViewModel: HomeViewModel? = null,
+    exploreViewModel: ExploreViewModel? = null,
+    libraryViewModel: LibraryViewModel? = null,
+    profileViewModel: ProfileViewModel? = null,
     navController: NavHostController = rememberNavController(),
     startDestination: KnowraDestination = KnowraDestination.ASK_KNOWRA
 ) {
@@ -243,7 +251,17 @@ fun KnowraMainApp(
                     },
                     onOpenProfile = { navigateTo(KnowraDestination.PROFILE) }
                 )
-            }
+            },
+            // Ask Knowra has its own microphone. Everywhere else, this one starts a spoken conversation.
+            floatingActionButton = {
+                if (currentDestination != KnowraDestination.ASK_KNOWRA) KnowraMicButton(
+                    icon = Icons.Default.Mic,
+                    description = "Talk to Knowra",
+                    isActive = false,
+                    onClick = { navController.openAskKnowra(AskStart.Listen) }
+                )
+            },
+            floatingActionButtonPosition = FabPosition.Center
         ) { innerPadding ->
             KnowraNavHost(
                 navController = navController,
@@ -251,6 +269,8 @@ fun KnowraMainApp(
                 onSignOut = onSignOut,
                 onDeleteAccount = onDeleteAccount,
                 homeViewModel = homeViewModel,
+                exploreViewModel = exploreViewModel,
+                libraryViewModel = libraryViewModel,
                 profileViewModel = profileViewModel,
                 startDestination = startDestination,
                 modifier = Modifier

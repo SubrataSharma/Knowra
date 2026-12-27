@@ -1,6 +1,9 @@
 package com.knowra.feature.profile.presentation
 
+import android.content.ActivityNotFoundException
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -58,7 +61,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.knowra.core.ai.usage.DailyUsageStats
 import com.knowra.core.designsystem.components.KnowraCard
+import com.knowra.core.designsystem.components.MIC_BUTTON_SPACE
 import com.knowra.core.firebase.auth.AuthUser
+import java.time.LocalDate
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -78,6 +83,32 @@ fun ProfileScreen(
     var speechPitch by remember { mutableFloatStateOf(1.0f) }
     var selectedLanguage by remember { mutableStateOf("English (US)") }
     var showDeleteDialog by remember { mutableStateOf(false) }
+    var showClearDialog by remember { mutableStateOf(false) }
+    val showMessage: (String) -> Unit = { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { file ->
+        if (file != null) viewModel?.exportTo({ context.contentResolver.openOutputStream(file) }, showMessage)
+    }
+
+    if (showClearDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearDialog = false },
+            title = { Text("Delete all chats?") },
+            text = {
+                Text("This deletes your chats and briefings from this phone and your account. Saved answers and topics stay. It can't be undone.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showClearDialog = false
+                    viewModel?.clearChats(showMessage)
+                }) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
 
     if (showDeleteDialog) {
         AlertDialog(
@@ -385,7 +416,11 @@ fun ProfileScreen(
                     ) {
                         OutlinedButton(
                             onClick = {
-                                Toast.makeText(context, "Research library exported to JSON", Toast.LENGTH_SHORT).show()
+                                try {
+                                    exportLauncher.launch("Knowra library ${LocalDate.now()}.txt")
+                                } catch (e: ActivityNotFoundException) {
+                                    showMessage("This phone has no app for choosing where to save files.")
+                                }
                             },
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.weight(1f)
@@ -397,7 +432,7 @@ fun ProfileScreen(
 
                         OutlinedButton(
                             onClick = {
-                                Toast.makeText(context, "Cleared local conversation cache", Toast.LENGTH_SHORT).show()
+                                showClearDialog = true
                             },
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.weight(1f)
@@ -423,7 +458,7 @@ fun ProfileScreen(
         }
 
         item {
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(MIC_BUTTON_SPACE))
         }
     }
 }

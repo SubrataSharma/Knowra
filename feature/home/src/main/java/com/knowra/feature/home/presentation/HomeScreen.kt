@@ -2,339 +2,112 @@ package com.knowra.feature.home.presentation
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.MenuBook
-import androidx.compose.material.icons.filled.Psychology
-import androidx.compose.material.icons.filled.TrendingUp
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.knowra.core.designsystem.components.EvidenceStatus
+import com.knowra.core.common.model.spokenList
 import com.knowra.core.designsystem.components.EvidenceStatusBadge
 import com.knowra.core.designsystem.components.KnowraCard
+import com.knowra.core.designsystem.components.MIC_BUTTON_SPACE
+import com.knowra.core.designsystem.components.answerText
 
-data class TrendingDevelopment(
-    val id: String,
-    val title: String,
-    val summary: String,
-    val topicTag: String,
-    val publishedDate: String,
-    val evidenceStatus: EvidenceStatus
-)
-
-data class ResearchRecommendation(
-    val id: String,
-    val title: String,
-    val author: String,
-    val readTime: String,
-    val topic: String
-)
-
-@OptIn(ExperimentalMaterial3Api::class)
+/** The daily briefing is made to be heard: one button plays it, and what was said can be read here afterwards. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HomeScreen(
-    onNavigateToAskKnowra: (prompt: String) -> Unit,
+    onPlayBriefing: () -> Unit,
+    onAsk: (question: String) -> Unit,
+    onFindTopics: () -> Unit,
     viewModel: HomeViewModel? = null,
     modifier: Modifier = Modifier
 ) {
     val uiState = viewModel?.uiState?.collectAsStateWithLifecycle()?.value ?: HomeUiState()
-
-    val recommendations = listOf(
-        ResearchRecommendation(
-            id = "rec-1",
-            title = "In-Context Reinforcement Learning: Mechanics and Limits",
-            author = "DeepMind & Stanford AI Lab",
-            readTime = "12 min read",
-            topic = "Reinforcement Learning"
-        ),
-        ResearchRecommendation(
-            id = "rec-2",
-            title = "Formal Verification of Multi-Agent Communication Protocols",
-            author = "MIT CSAIL",
-            readTime = "9 min read",
-            topic = "AI Safety & Alignment"
-        )
-    )
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { viewModel?.refreshDay() }
+    val briefing = uiState.briefing
 
     LazyColumn(
-        modifier = modifier
-            .fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = MIC_BUTTON_SPACE),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surface
-                ),
-                border = CardDefaults.outlinedCardBorder().copy(
-                    brush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.outlineVariant)
-                )
-            ) {
-                Column(modifier = Modifier.padding(18.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.Psychology,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Today's Research",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    EvidenceStatusBadge(status = EvidenceStatus.SUPPORTED)
-
-                    Spacer(modifier = Modifier.height(10.dp))
+        if (!uiState.isLoading) item {
+            KnowraCard {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
-                        text = "Convergence on Test-Time Search & Verification",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary
+                        text = when {
+                            uiState.topics.isEmpty() -> "Follow a topic to get a daily briefing"
+                            briefing == null -> "Your briefing is ready to play"
+                            else -> "Today's briefing"
+                        },
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
                     )
-                    Spacer(modifier = Modifier.height(6.dp))
+                    if (briefing != null) EvidenceStatusBadge(status = briefing.evidenceStatus)
                     Text(
-                        text = "Leading labs have published unified frameworks showing that test-time inference scaling (MCTS with learned value models) systematically outperforms pre-training compute scaling on formal verification benchmarks.",
+                        text = when {
+                            uiState.topics.isEmpty() -> "Tap the microphone and say \u201Cfollow quantum computing\u201D, or choose a topic."
+                            briefing == null -> "Hear what's new in ${spokenList(uiState.topics)}."
+                            else -> briefing.summary
+                        }.let(::answerText),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Button(
-                        onClick = { onNavigateToAskKnowra("Summarize test-time compute scaling findings in recent research papers.") },
-                        shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-                        ),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
-                    ) {
-                        Text(
-                            text = "Explore Evidence & Citations",
-                            style = MaterialTheme.typography.labelMedium
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Icon(
-                            imageVector = Icons.Default.ChevronRight,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
+                    when {
+                        uiState.topics.isEmpty() -> IconButtonWithText(Icons.Default.Add, "Choose topics", onFindTopics)
+                        briefing == null -> IconButtonWithText(Icons.Default.PlayArrow, "Play briefing", onPlayBriefing)
+                        else -> IconButtonWithText(Icons.Default.PlayArrow, "Play again", onPlayBriefing)
                     }
                 }
             }
         }
 
-        if (uiState.followedTopics.isNotEmpty()) {
-            item {
-                Column {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Followed Subjects",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "${uiState.followedTopics.size} active",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        items(uiState.followedTopics) { topic ->
-                            FilterChip(
-                                selected = true,
-                                onClick = { onNavigateToAskKnowra("What are the latest developments in ${topic.topicName}?") },
-                                label = { Text(topic.topicName, style = MaterialTheme.typography.labelMedium) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                                    selectedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            )
-                        }
+        if (briefing != null) items(briefing.findings) { finding ->
+            KnowraCard {
+                Text(answerText(finding), style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+
+        if (uiState.topics.isNotEmpty()) item {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Ask about one topic", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    uiState.topics.forEach { topic ->
+                        SuggestionChip(onClick = { onAsk("What's new in $topic?") }, label = { Text(topic) })
                     }
                 }
             }
-        }
-
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = Icons.Default.TrendingUp,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = "Trending Developments",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-        }
-
-        if (uiState.isBriefingLoading) {
-            item {
-                Text(
-                    text = "Loading the latest research...",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(16.dp)
-                )
-            }
-        } else if (uiState.dailyBriefing.isEmpty()) {
-            item {
-                Text(
-                    text = "No new developments right now.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        } else {
-            items(uiState.dailyBriefing) { dev ->
-                KnowraCard(
-                    onClick = { onNavigateToAskKnowra("Explain this development: ${dev.title}") }
-                ) {
-                    Column {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)
-                            ) {
-                                Text(
-                                    text = "Research Domain",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                )
-                            }
-                            Text(
-                                text = "Recently",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = dev.title,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = dev.summary,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-        }
-
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = Icons.Default.MenuBook,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.secondary,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = "Recommended Research",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-        }
-
-        items(recommendations) { rec ->
-            KnowraCard(
-                onClick = { onNavigateToAskKnowra("Analyze paper: ${rec.title} by ${rec.author}") }
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = rec.title,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "${rec.author} • ${rec.readTime}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    IconButton(onClick = {}) {
-                        Icon(
-                            imageVector = Icons.Default.Bookmark,
-                            contentDescription = "Bookmark",
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                }
-            }
-        }
-        item {
-            Spacer(modifier = Modifier.height(16.dp))
         }
     }
 }
 
+@Composable
+private fun IconButtonWithText(icon: ImageVector, text: String, onClick: () -> Unit) {
+    Button(onClick) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(text)
+    }
+}

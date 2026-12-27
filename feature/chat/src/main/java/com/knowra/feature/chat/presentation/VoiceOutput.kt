@@ -141,6 +141,12 @@ internal fun cleanForSpeech(text: String): String = text
 internal fun Message.spokenAnswer(): String =
     cleanForSpeech(researchResponse?.directAnswer?.ifBlank { null } ?: content)
 
+/** A briefing is meant to be heard, so its findings are read too. */
+internal fun Message.briefingSpeech(): String = cleanForSpeech(
+    researchResponse?.let { (listOf(it.directAnswer) + it.keyFindings).filter(String::isNotBlank).joinToString("\n") }
+        ?.ifBlank { null } ?: content
+)
+
 /** Everything there is to read when someone taps "Read aloud". */
 internal fun Message.fullSpeech(): String =
     cleanForSpeech(researchResponse?.let(ResearchResponse::readableText)?.ifBlank { null } ?: content)

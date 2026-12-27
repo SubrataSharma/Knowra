@@ -1,4 +1,4 @@
-package com.knowra.feature.chat.presentation
+package com.knowra.core.designsystem.components
 
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -11,7 +11,7 @@ private val BULLET = Regex("""(?m)^(\s*)[-*]\s+""")
 private val BOLD = Regex("""\*\*(.+?)\*\*""")
 
 /** Shows Gemini's bold text, headings and lists properly instead of as signs such as ** and ##. */
-internal fun answerText(markdown: String): AnnotatedString {
+fun answerText(markdown: String): AnnotatedString {
     val text = markdown.replace(HEADING, "**$1**").replace(BULLET, "$1• ")
     return buildAnnotatedString {
         var position = 0

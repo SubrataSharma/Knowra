@@ -5,6 +5,7 @@ import android.util.Log
 import com.google.firebase.FirebaseApp
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
+import com.google.firebase.firestore.Source
 import com.knowra.core.common.AppError
 import com.knowra.core.common.ErrorMapper
 import com.knowra.core.common.Result
@@ -19,6 +20,7 @@ import com.knowra.core.database.entity.FollowedTopicEntity
 import com.knowra.core.database.entity.SavedResearchEntity
 import com.knowra.core.database.entity.UserNoteEntity
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.tasks.await
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -77,7 +79,7 @@ class FirestoreSyncManager @Inject constructor(
                     "isSaved" to conv.isSaved
                 )
                 convCollection.document(conv.id).set(data, SetOptions.merge()).await()
-                conversationDao.markSynced(conv.id, userId)
+                conversationDao.markSynced(conv.id, userId, conv.updatedAt)
 
                 // Also sync its messages
                 syncMessages(conv.id, userId)
@@ -214,7 +216,10 @@ class FirestoreSyncManager @Inject constructor(
                     "summary" to item.summary,
                     "topicName" to item.topicName,
                     "savedAt" to item.savedAt,
-                    "evidenceStatus" to item.evidenceStatus
+                    "evidenceStatus" to item.evidenceStatus,
+                    "directAnswer" to (item.directAnswer ?: ""),
+                    "detailedExplanation" to (item.detailedExplanation ?: ""),
+                    "citationsJson" to (item.citationsJson ?: "")
                 )
                 collection.document(item.id).set(data, SetOptions.merge()).await()
                 savedResearchDao.markSynced(item.id, userId)
@@ -231,12 +236,19 @@ class FirestoreSyncManager @Inject constructor(
                     topicName = doc.getString("topicName") ?: "",
                     savedAt = doc.getLong("savedAt") ?: System.currentTimeMillis(),
                     evidenceStatus = doc.getString("evidenceStatus") ?: "UNVERIFIED",
+                    directAnswer = doc.getString("directAnswer")?.takeIf { it.isNotBlank() },
+                    detailedExplanation = doc.getString("detailedExplanation")?.takeIf { it.isNotBlank() },
+                    citationsJson = doc.getString("citationsJson")?.takeIf { it.isNotBlank() },
                     isSynced = true,
                     syncStatus = "SYNCED"
                 )
             }
             if (remoteItems.isNotEmpty()) {
                 savedResearchDao.upsertSavedResearchList(remoteItems)
+            }
+            // Without a connection Firestore answers from its cache, which may miss items.
+            if (!remoteDocs.metadata.isFromCache) {
+                savedResearchDao.deleteSyncedExcept(userId, remoteItems.map { it.id })
             }
 
             Result.success(Unit)
@@ -323,11 +335,43 @@ class FirestoreSyncManager @Inject constructor(
             if (remoteTopics.isNotEmpty()) {
                 followedTopicDao.upsertFollowedTopics(remoteTopics)
             }
+            if (!remoteDocs.metadata.isFromCache) {
+                followedTopicDao.deleteSyncedExcept(userId, remoteTopics.map { it.topicId })
+            }
 
             Result.success(Unit)
         } catch (e: Exception) {
             Log.e(tag, "Failed to sync followed topics", e)
             Result.failure(ErrorMapper.fromThrowable(e))
+        }
+    }
+
+    /** Doesn't wait: without a connection, Firestore keeps the deletion and sends it later. */
+    fun deleteSavedResearchRemote(id: String, userId: String) {
+        firestore?.collection("users")?.document(userId)?.collection("savedResearch")?.document(id)?.delete()
+    }
+
+    /** Doesn't wait, like [deleteSavedResearchRemote]. */
+    fun unfollowTopicRemote(topicId: String, userId: String) {
+        firestore?.collection("users")?.document(userId)?.collection("followedTopics")?.document(topicId)?.delete()
+    }
+
+    /** Needs a connection, so that "cleared" is only said when the account's copy is gone too. */
+    suspend fun deleteAllConversationsRemote(userId: String): Result<Unit> {
+        val db = firestore ?: return Result.success(Unit)
+        return try {
+            val conversations = db.collection("users").document(userId).collection("conversations")
+            for (conversation in conversations.get(Source.SERVER).await().documents) {
+                val messages = conversation.reference.collection("messages").get(Source.SERVER).await()
+                messages.documents.forEach { it.reference.delete().await() }
+                conversation.reference.delete().await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(tag, "Failed to delete remote conversations", e)
+            Result.failure(ErrorMapper.fromThrowable(e), e)
         }
     }
 

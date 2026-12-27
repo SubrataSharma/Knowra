@@ -31,6 +31,10 @@ interface SavedResearchDao {
     @Query("UPDATE saved_research SET syncStatus = :status WHERE id = :id AND userId = :userId")
     suspend fun updateSyncStatus(id: String, userId: String, status: String)
 
+    /** Removes answers that were deleted on another phone. Ones not uploaded yet stay. */
+    @Query("DELETE FROM saved_research WHERE userId = :userId AND isSynced = 1 AND id NOT IN (:remoteIds)")
+    suspend fun deleteSyncedExcept(userId: String, remoteIds: List<String>)
+
     @Query("DELETE FROM saved_research WHERE userId = :userId")
     suspend fun clearUserSavedResearch(userId: String)
 }

@@ -73,6 +73,12 @@ internal fun Greeting(text: String, modifier: Modifier = Modifier) {
             style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Normal),
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        Text(
+            "Tap the microphone and ask anything. You can also say \u201Cplay my briefing\u201D or \u201Cfollow quantum computing\u201D.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 16.dp)
+        )
     }
 }
 

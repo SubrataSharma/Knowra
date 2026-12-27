@@ -41,6 +41,9 @@ import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.sin
 
+/** Room at the end of a list, so the floating microphone button covers nothing. */
+val MIC_BUTTON_SPACE = 104.dp
+
 /** The round gradient button for talking to Knowra. It glows more while [isActive]. */
 @Composable
 fun KnowraMicButton(
