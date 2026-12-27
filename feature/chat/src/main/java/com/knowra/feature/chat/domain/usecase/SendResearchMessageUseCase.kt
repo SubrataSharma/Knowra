@@ -12,6 +12,7 @@ import com.knowra.core.ai.usage.TokenUsageTracker
 import com.knowra.core.common.AppError
 import com.knowra.core.common.Result
 import com.knowra.core.common.auth.AuthRepository
+import com.knowra.core.common.model.VoiceLanguage
 import com.knowra.core.firebase.library.UserLibrary
 import com.knowra.feature.chat.domain.model.Conversation
 import com.knowra.feature.chat.domain.model.Message
@@ -47,7 +48,8 @@ class SendResearchMessageUseCase @Inject constructor(
         prompt: String,
         targetConversationId: String?,
         tier: ModelTier,
-        title: String? = null
+        title: String? = null,
+        language: VoiceLanguage = VoiceLanguage.ENGLISH
     ): Flow<ResearchStreamEvent> = flow {
         // 1. Request validation
         val trimmedPrompt = prompt.trim()
@@ -115,7 +117,7 @@ class SendResearchMessageUseCase @Inject constructor(
         // 4b. The person's own notes
         val notes = runCatching { library?.notesFor(trimmedPrompt).orEmpty() }.getOrDefault(emptyList())
 
-        val fullSystemInstruction = PromptManager.researchInstruction(LocalDate.now(), notes)
+        val fullSystemInstruction = PromptManager.researchInstruction(LocalDate.now(), notes, language)
 
         val request = AIRequest(
             prompt = trimmedPrompt,

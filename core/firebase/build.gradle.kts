@@ -32,6 +32,7 @@ dependencies {
     implementation(projects.core.common)
     implementation(projects.core.ai)
     implementation(projects.core.database)
+    implementation(projects.core.datastore)
 
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.auth)

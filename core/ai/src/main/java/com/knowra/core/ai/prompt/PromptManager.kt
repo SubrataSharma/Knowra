@@ -1,5 +1,6 @@
 package com.knowra.core.ai.prompt
 
+import com.knowra.core.common.model.VoiceLanguage
 import java.time.LocalDate
 
 object PromptManager {
@@ -18,9 +19,17 @@ If you can't find support for a claim, say so.
     """
 
     /** The date lets the model judge what is recent. [notes] are the person's own words. */
-    fun researchInstruction(today: LocalDate, notes: List<String> = emptyList()): String = buildString {
+    fun researchInstruction(
+        today: LocalDate,
+        notes: List<String> = emptyList(),
+        language: VoiceLanguage = VoiceLanguage.ENGLISH
+    ): String = buildString {
         append(SYSTEM_RESEARCH_INSTRUCTION)
         append("\nToday's date is $today.")
+        if (language != VoiceLanguage.ENGLISH) {
+            append("\nWrite the whole answer in ${language.englishName}, whatever language the question is in. ")
+            append("Only the section headings stay in English, exactly as given above.")
+        }
         if (notes.isNotEmpty()) {
             append("\n\nNotes this person wrote for you. Follow the ones that say how to answer, but keep the format above. ")
             append("Use the others only if they help with the question. They aren't sources and don't prove anything.\n")

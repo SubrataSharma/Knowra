@@ -10,6 +10,9 @@ import com.knowra.core.ai.parsing.encodeSourceNames
 import com.knowra.core.common.ErrorMapper
 import com.knowra.core.common.Result
 import com.knowra.core.common.model.DailyBriefing
+import com.knowra.core.common.model.VoiceLanguage
+import com.knowra.core.datastore.PreferencesDataStore
+import com.knowra.core.datastore.UserPreferences
 import com.knowra.core.common.onFailure
 import com.knowra.core.common.onSuccess
 import com.knowra.core.database.entity.UserNoteEntity
@@ -64,7 +67,8 @@ class AskKnowraViewModel @Inject constructor(
     private val deleteConversationUseCase: DeleteConversationUseCase,
     private val sendResearchMessageUseCase: SendResearchMessageUseCase,
     val tokenUsageTracker: TokenUsageTracker,
-    private val library: UserLibrary
+    private val library: UserLibrary,
+    private val preferences: PreferencesDataStore
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ChatScreenUiState())
@@ -97,6 +101,16 @@ class AskKnowraViewModel @Inject constructor(
             }
         }
     }
+
+    /** Null until the saved settings are read, so nothing is heard or spoken in the wrong language. */
+    val settings: StateFlow<UserPreferences?> =
+        preferences.userPreferences.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    private val replies: SpokenReplies
+        get() = SpokenReplies.of(language)
+
+    private val language: VoiceLanguage
+        get() = settings.value?.voiceLanguage ?: VoiceLanguage.of(null)
 
     val savedAnswerIds: StateFlow<Set<String>> = library.savedAnswers()
         .map { answers -> answers.map { it.id }.toSet() }
@@ -175,7 +189,7 @@ class AskKnowraViewModel @Inject constructor(
             isConfirmingClear = false
             when (parseYesOrNo(question)) {
                 true -> return thinkThenSay { clearChats() }
-                false -> return thinkThenSay { SpokenReplies.NOTHING_DELETED }
+                false -> return thinkThenSay { replies.nothingDeleted }
                 null -> Unit
             }
         }
@@ -210,85 +224,113 @@ class AskKnowraViewModel @Inject constructor(
         VoiceCommand.SaveAnswer -> {
             val answer = lastAnswer()
             when {
-                answer == null -> SpokenReplies.NOTHING_TO_SAVE
-                answer.id in savedAnswerIds.value -> SpokenReplies.ALREADY_SAVED
+                answer == null -> replies.nothingToSave
+                answer.id in savedAnswerIds.value -> replies.alreadySaved
                 else -> {
                     save(answer)
-                    SpokenReplies.SAVED
+                    replies.saved
                 }
             }
         }
-        VoiceCommand.RepeatAnswer -> lastAnswer()?.spokenAnswer() ?: SpokenReplies.NOTHING_TO_REPEAT
+        VoiceCommand.RepeatAnswer -> lastAnswer()?.spokenAnswer() ?: replies.nothingToRepeat
         VoiceCommand.PlayBriefing -> playBriefing()
         VoiceCommand.ListTopics -> library.topics().first().map { it.topicName }
-            .ifEmpty { null }?.let(SpokenReplies::topics) ?: SpokenReplies.NO_TOPICS
+            .ifEmpty { null }?.let(replies::topics) ?: replies.noTopics
         VoiceCommand.ListSavedAnswers -> library.savedAnswers().first().map { it.title }
-            .ifEmpty { null }?.let(SpokenReplies::savedAnswers) ?: SpokenReplies.NOTHING_SAVED
+            .ifEmpty { null }?.let(replies::savedAnswers) ?: replies.nothingSaved
         VoiceCommand.ReadSavedAnswer ->
-            library.savedAnswers().first().firstOrNull()?.let { readSaved(it.id) } ?: SpokenReplies.NOTHING_SAVED
+            library.savedAnswers().first().firstOrNull()?.let { readSaved(it.id) } ?: replies.nothingSaved
         VoiceCommand.ContinueLastChat -> library.chats().first().firstOrNull()?.let { chat ->
             startNewConversation()
             selectConversation(chat.id)
-            SpokenReplies.lastChat(chat.title)
-        } ?: SpokenReplies.NO_CHATS
+            replies.lastChat(chat.title)
+        } ?: replies.noChats
         VoiceCommand.NewChat -> {
             startNewConversation()
-            SpokenReplies.NEW_CHAT
+            replies.newChat
         }
         is VoiceCommand.Follow -> when {
-            command.topic == null || !library.follow(command.topic) -> SpokenReplies.WHICH_TOPIC_TO_FOLLOW
-            else -> SpokenReplies.following(command.topic)
+            command.topic == null || !library.follow(command.topic) -> replies.whichTopicToFollow
+            else -> replies.following(command.topic)
         }
         is VoiceCommand.Unfollow -> when {
-            command.topic == null -> SpokenReplies.WHICH_TOPIC_TO_UNFOLLOW
-            library.unfollow(command.topic) -> SpokenReplies.unfollowed(command.topic)
-            else -> SpokenReplies.wasNotFollowing(command.topic)
+            command.topic == null -> replies.whichTopicToUnfollow
+            library.unfollow(command.topic) -> replies.unfollowed(command.topic)
+            else -> replies.wasNotFollowing(command.topic)
         }
         is VoiceCommand.AddNote -> when {
-            command.text == null || !library.addNote(command.text) -> SpokenReplies.WHAT_TO_NOTE
-            else -> SpokenReplies.noted(command.text)
+            command.text == null || !library.addNote(command.text) -> replies.whatToNote
+            else -> replies.noted(command.text)
         }
         VoiceCommand.ListNotes -> library.notes().first().map { it.content }
-            .ifEmpty { null }?.let(SpokenReplies::notes) ?: SpokenReplies.NO_NOTES
+            .ifEmpty { null }?.let(replies::notes) ?: replies.noNotes
         VoiceCommand.DeleteLastNote ->
-            library.notes().first().firstOrNull()?.let { deleteNote(it) } ?: SpokenReplies.NO_NOTES
+            library.notes().first().firstOrNull()?.let { deleteNote(it) } ?: replies.noNotes
         is VoiceCommand.DeleteNote -> {
             val matches = library.findNotes(command.about)
             when (matches.size) {
-                0 -> SpokenReplies.NO_SUCH_NOTE
+                0 -> replies.noSuchNote
                 1 -> deleteNote(matches.first())
-                else -> SpokenReplies.severalNotesMatch(matches.size)
+                else -> replies.severalNotesMatch(matches.size)
             }
         }
-        is VoiceCommand.FindInLibrary -> SpokenReplies.knownAbout(
+        is VoiceCommand.FindInLibrary -> replies.knownAbout(
             subject = command.subject,
             notes = library.findNotes(command.subject).map { it.content },
             answers = library.findSavedAnswers(command.subject).map { it.title to it.summary }
         )
         VoiceCommand.ClearChats -> {
             isConfirmingClear = true
-            SpokenReplies.CONFIRM_CLEARING_CHATS
+            replies.confirmClearingChats
         }
+        is VoiceCommand.ChangeSpeed -> changeSettings(
+            change = { setSpeechRate(stepped(it.speechRate, up = command.faster, range = SPEECH_RATES)) },
+            reply = { replies.voiceChanged }
+        )
+        is VoiceCommand.ChangePitch -> changeSettings(
+            change = { setSpeechPitch(stepped(it.speechPitch, up = command.higher, range = SPEECH_PITCHES)) },
+            reply = { replies.voiceChanged }
+        )
+        is VoiceCommand.ChangeLanguage ->
+            changeSettings(change = { setVoiceLanguage(command.language) }, reply = { replies.languageChanged })
+        is VoiceCommand.SetBriefingReminder -> changeSettings(
+            change = { setBriefingReminder(command.isOn) },
+            reply = { if (command.isOn) replies.reminderOn else replies.reminderOff }
+        )
         VoiceCommand.End -> null
     }
 
+    /** Waits until the change is in [settings], so the reply is already spoken in the new voice. */
+    private suspend fun changeSettings(
+        change: suspend PreferencesDataStore.(UserPreferences) -> Unit,
+        reply: () -> String
+    ): String {
+        preferences.change(preferences.userPreferences.first())
+        val changed = preferences.userPreferences.first()
+        settings.first { it == changed }
+        return reply()
+    }
+
+    private fun stepped(value: Float, up: Boolean, range: ClosedFloatingPointRange<Float>): Float =
+        (value + if (up) VOICE_STEP else -VOICE_STEP).coerceIn(range)
+
     private suspend fun deleteNote(note: UserNoteEntity): String {
         library.deleteNote(note.id)
-        return SpokenReplies.noteDeleted(note.content)
+        return replies.noteDeleted(note.content)
     }
 
     private suspend fun clearChats(): String = when (val result = library.clearChats()) {
         is Result.Failure -> ErrorMapper.toUserFriendlyMessage(result.error)
         else -> {
             startNewConversation()
-            SpokenReplies.CHATS_CLEARED
+            replies.chatsCleared
         }
     }
 
     /** Reads today's briefing, and asks Gemini for it first if it hasn't been made yet. */
     private suspend fun playBriefing(): String? {
         val topics = library.topics().first()
-        if (topics.isEmpty()) return SpokenReplies.NO_TOPICS
+        if (topics.isEmpty()) return replies.noTopics
         val briefingId = library.briefingId(LocalDate.now(), topics)
         val finished = observeMessagesUseCase(briefingId).first()
             .lastOrNull { it.role == "ASSISTANT" && it.status == MessageStatus.COMPLETED }
@@ -307,7 +349,7 @@ class AskKnowraViewModel @Inject constructor(
 
     private suspend fun readSaved(answerId: String): String {
         val saved = library.savedAnswers().first().find { it.id == answerId }
-            ?: return SpokenReplies.SAVED_ANSWER_GONE
+            ?: return replies.savedAnswerGone
         library.chatOfAnswer(answerId)?.let(::selectConversation)
         return listOfNotNull(saved.directAnswer ?: saved.summary, saved.detailedExplanation).joinToString("\n")
     }
@@ -371,7 +413,8 @@ class AskKnowraViewModel @Inject constructor(
                     prompt = prompt,
                     targetConversationId = activeConversationId.value,
                     tier = tier,
-                    title = title
+                    title = title,
+                    language = language
                 ).collect { event ->
                     when (event) {
                         is ResearchStreamEvent.UserMessageCreated -> {
@@ -458,3 +501,7 @@ class AskKnowraViewModel @Inject constructor(
         _uiState.update { it.copy(errorMessage = null) }
     }
 }
+
+private const val VOICE_STEP = 0.25f
+private val SPEECH_RATES = 0.5f..2f
+private val SPEECH_PITCHES = 0.5f..1.5f

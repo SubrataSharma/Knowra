@@ -9,12 +9,15 @@ Speaking is the main way to use Knowra. Chat and typing are the backup.
 - Answers start with a few sentences that sound natural when read aloud. Details stay on the screen.
 - After speaking, Knowra listens again, so a conversation needs one tap.
 - Spoken commands live in `VoiceCommand.kt`. They run on the phone, without Gemini.
+- Knowra listens, answers and speaks in English, Bengali and Hindi (`VoiceLanguage`). A new command needs phrases and a
+  reply in all three.
 - No live speech-to-speech models: they cost too much. The phone turns speech into text, only text goes to the
   model, and the phone reads the reply aloud.
 
 ## Model
 - All model calls go through `LLMProvider`, so the model can be changed or customized in one place.
-- Later options, not built: custom instructions, and tools from an MCP server. An MCP server needs a backend.
+- Notes that start with "from now on" are the person's instructions for how to answer.
+- Later option, not built: tools from an MCP server. It needs a backend.
 
 ## MVP
 - Everything runs in the app with Firebase. Another backend can come later.

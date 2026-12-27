@@ -14,12 +14,14 @@ import com.knowra.core.database.entity.ConversationEntity
 import com.knowra.core.database.entity.FollowedTopicEntity
 import com.knowra.core.database.entity.SavedResearchEntity
 import com.knowra.core.database.entity.UserNoteEntity
+import com.knowra.core.datastore.PreferencesDataStore
 import com.knowra.core.firebase.firestore.FirestoreSyncManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
@@ -46,6 +48,7 @@ class UserLibrary @Inject constructor(
     private val chatMessageDao: ChatMessageDao,
     private val userNoteDao: UserNoteDao,
     private val authRepository: AuthRepository,
+    private val preferences: PreferencesDataStore,
     private val sync: FirestoreSyncManager? = null
 ) {
     private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -151,7 +154,7 @@ class UserLibrary @Inject constructor(
         val userId = authRepository.getCurrentUserId() ?: return emptyList()
         val notes = userNoteDao.getUserNotes(userId).first().map { it.content }
         return LibrarySearch.rank(question, notes) { it }
-            .sortedByDescending { it.startsWith(HOW_TO_ANSWER, ignoreCase = true) }
+            .sortedByDescending { HOW_TO_ANSWER.any { start -> it.startsWith(start, ignoreCase = true) } }
             .take(MAX_NOTES_PER_QUESTION)
     }
 
@@ -195,18 +198,26 @@ class UserLibrary @Inject constructor(
 
     // Daily briefing
 
-    /** Today's briefing for the topics followed now, or null if it hasn't been made yet. */
+    /** The briefing for the topics followed now, or null if it hasn't been made yet. */
     fun briefing(day: LocalDate): Flow<ChatMessageEntity?> = forUser(null) { userId ->
-        followedTopicDao.getFollowedTopics(userId).flatMapLatest { topics ->
-            val id = DailyBriefing.conversationId(userId, day, topics.map { it.topicId })
+        combine(
+            followedTopicDao.getFollowedTopics(userId),
+            preferences.userPreferences.map { it.voiceLanguage }
+        ) { topics, language ->
+            DailyBriefing.conversationId(userId, day, topics.map { it.topicId }, language)
+        }.distinctUntilChanged().flatMapLatest { id ->
             chatMessageDao.getMessagesForConversation(id, userId).map { messages ->
                 messages.lastOrNull { it.role == "ASSISTANT" && it.messageStatus == "COMPLETED" }
             }
         }
     }
 
-    fun briefingId(day: LocalDate, topics: List<FollowedTopicEntity>): String =
-        DailyBriefing.conversationId(authRepository.getCurrentUserId().orEmpty(), day, topics.map { it.topicId })
+    suspend fun briefingId(day: LocalDate, topics: List<FollowedTopicEntity>): String = DailyBriefing.conversationId(
+        userId = authRepository.getCurrentUserId().orEmpty(),
+        day = day,
+        topicIds = topics.map { it.topicId },
+        language = preferences.userPreferences.first().voiceLanguage
+    )
 
     // Chats
 
@@ -239,8 +250,8 @@ class UserLibrary @Inject constructor(
     }
 
     companion object {
-        /** Notes that start like this say how Knowra should answer. */
-        const val HOW_TO_ANSWER = "From now on"
+        /** Notes that start like this say how Knowra should answer. The others are Bengali and Hindi. */
+        private val HOW_TO_ANSWER = listOf("From now on", "এখন থেকে", "अब से")
 
         private const val MAX_TOPIC_LENGTH = 80
         private const val MAX_NOTE_LENGTH = 1000

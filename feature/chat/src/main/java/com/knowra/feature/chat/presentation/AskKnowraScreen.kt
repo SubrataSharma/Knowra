@@ -72,6 +72,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.knowra.core.designsystem.components.EvidenceStatusBadge
 import com.knowra.core.designsystem.components.answerText
+import com.knowra.core.common.model.VoiceLanguage
 import com.knowra.core.designsystem.theme.KnowraAccentBrush
 import com.knowra.feature.chat.domain.model.Message
 import com.knowra.feature.chat.domain.model.MessageStatus
@@ -89,6 +90,7 @@ fun AskKnowraScreen(
     val clipboardManager = LocalClipboardManager.current
     val listState = rememberLazyListState()
 
+    val settings = viewModel.settings.collectAsStateWithLifecycle().value ?: return
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val messages by viewModel.messages.collectAsStateWithLifecycle()
     val savedAnswerIds by viewModel.savedAnswerIds.collectAsStateWithLifecycle()
@@ -100,6 +102,7 @@ fun AskKnowraScreen(
     val showMessage: (String) -> Unit = { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
     val voiceOutput = rememberVoiceOutput()
     val (voiceInput, listen) = rememberVoiceInput(
+        language = settings.voiceLanguage,
         onResult = viewModel::onHeard,
         onError = { message ->
             viewModel.endVoiceConversation()
@@ -120,10 +123,11 @@ fun AskKnowraScreen(
             }
             VoicePhase.SPEAKING -> voiceOutput.speak(
                 text = uiState.spokenAnswer,
+                voice = viewModel.settings.value ?: settings,
                 onDone = viewModel::onAnswerSpoken,
                 onError = {
                     viewModel.endVoiceConversation()
-                    showMessage(CANNOT_SPEAK)
+                    showMessage(cannotSpeak(settings.voiceLanguage))
                 }
             )
             else -> voiceOutput.stop()
@@ -285,10 +289,11 @@ fun AskKnowraScreen(
                                 readAloudMessageId = msg.id
                                 voiceOutput.speak(
                                     text = msg.fullSpeech(),
+                                    voice = settings,
                                     onDone = { readAloudMessageId = null },
                                     onError = {
                                         readAloudMessageId = null
-                                        showMessage(CANNOT_SPEAK)
+                                        showMessage(cannotSpeak(settings.voiceLanguage))
                                     }
                                 )
                             }
@@ -413,8 +418,8 @@ fun AskKnowraScreen(
     }
 }
 
-private const val CANNOT_SPEAK =
-    "This phone can't read answers aloud. Check Text-to-speech in your phone's settings."
+private fun cannotSpeak(language: VoiceLanguage) =
+    "This phone has no ${language.englishName} voice. You can add one under Text-to-speech in your phone's settings."
 
 @Composable
 private fun KeepScreenOn(isOn: Boolean) {

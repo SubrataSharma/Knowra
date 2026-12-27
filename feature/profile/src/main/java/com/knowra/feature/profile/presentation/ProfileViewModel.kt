@@ -7,10 +7,15 @@ import com.knowra.core.ai.usage.TokenUsageTracker
 import com.knowra.core.common.ErrorMapper
 import com.knowra.core.common.onFailure
 import com.knowra.core.common.onSuccess
+import com.knowra.core.common.model.VoiceLanguage
+import com.knowra.core.datastore.PreferencesDataStore
+import com.knowra.core.datastore.UserPreferences
 import com.knowra.core.firebase.library.UserLibrary
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
@@ -20,10 +25,30 @@ import javax.inject.Inject
 @HiltViewModel
 class ProfileViewModel @Inject constructor(
     tokenUsageTracker: TokenUsageTracker,
-    private val library: UserLibrary
+    private val library: UserLibrary,
+    private val preferences: PreferencesDataStore
 ) : ViewModel() {
 
     val usageStats: StateFlow<DailyUsageStats> = tokenUsageTracker.usage
+
+    val settings: StateFlow<UserPreferences> =
+        preferences.userPreferences.stateIn(viewModelScope, SharingStarted.Eagerly, UserPreferences())
+
+    fun setSpeechRate(rate: Float) {
+        viewModelScope.launch { preferences.setSpeechRate(rate) }
+    }
+
+    fun setSpeechPitch(pitch: Float) {
+        viewModelScope.launch { preferences.setSpeechPitch(pitch) }
+    }
+
+    fun setLanguage(language: VoiceLanguage) {
+        viewModelScope.launch { preferences.setVoiceLanguage(language) }
+    }
+
+    fun setBriefingReminder(isOn: Boolean) {
+        viewModelScope.launch { preferences.setBriefingReminder(isOn) }
+    }
 
     init {
         tokenUsageTracker.startNewDayIfNeeded()

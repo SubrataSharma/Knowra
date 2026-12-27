@@ -5,21 +5,22 @@ import android.util.Log
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.appcheck.appCheck
+import com.knowra.app.reminder.BriefingReminder
 import dagger.hilt.android.HiltAndroidApp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 @HiltAndroidApp
 class KnowraApp : Application() {
 
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
     override fun onCreate() {
         super.onCreate()
         initFirebaseAppCheck()
-        scheduleBackgroundWorkers()
-    }
-
-    private fun scheduleBackgroundWorkers() {
-        runCatching {
-            com.knowra.core.common.notifications.DailyBriefingWorker.scheduleDailyBriefing(this)
-        }.onFailure { Log.w("KnowraApp", "Failed to schedule DailyBriefingWorker", it) }
+        appScope.launch { BriefingReminder.followSetting(this@KnowraApp) }
     }
 
     private fun initFirebaseAppCheck() {

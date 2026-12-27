@@ -40,6 +40,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -62,6 +63,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.knowra.core.ai.usage.DailyUsageStats
 import com.knowra.core.designsystem.components.KnowraCard
 import com.knowra.core.designsystem.components.MIC_BUTTON_SPACE
+import com.knowra.core.common.model.VoiceLanguage
+import com.knowra.core.datastore.UserPreferences
 import com.knowra.core.firebase.auth.AuthUser
 import java.time.LocalDate
 
@@ -77,11 +80,7 @@ fun ProfileScreen(
     val context = LocalContext.current
     val usageStats = viewModel?.usageStats?.collectAsStateWithLifecycle()?.value ?: DailyUsageStats()
 
-    var isDailyBriefingEnabled by remember { mutableStateOf(true) }
-    var preferOnDeviceRecognition by remember { mutableStateOf(true) }
-    var speechSpeed by remember { mutableFloatStateOf(1.0f) }
-    var speechPitch by remember { mutableFloatStateOf(1.0f) }
-    var selectedLanguage by remember { mutableStateOf("English (US)") }
+    val settings = viewModel?.settings?.collectAsStateWithLifecycle()?.value ?: UserPreferences()
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showClearDialog by remember { mutableStateOf(false) }
     val showMessage: (String) -> Unit = { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
@@ -94,7 +93,7 @@ fun ProfileScreen(
             onDismissRequest = { showClearDialog = false },
             title = { Text("Delete all chats?") },
             text = {
-                Text("This deletes your chats and briefings from this phone and your account. Saved answers and topics stay. It can't be undone.")
+                Text("This deletes your chats and briefings from this phone and your account. Saved answers, notes and topics stay. It can't be undone.")
             },
             confirmButton = {
                 TextButton(onClick = {
@@ -288,53 +287,12 @@ fun ProfileScreen(
         item {
             ProfileSection(title = "Voice", icon = Icons.Default.RecordVoiceOver) {
                 Column {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "On-Device Speech Recognition",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = "Recognize speech on this phone when possible",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Switch(
-                            checked = preferOnDeviceRecognition,
-                            onCheckedChange = { preferOnDeviceRecognition = it }
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
+                    VoiceSlider("Speaking speed", settings.speechRate, 0.5f..2f, steps = 5) { viewModel?.setSpeechRate(it) }
+                    VoiceSlider("Speaking pitch", settings.speechPitch, 0.5f..1.5f, steps = 3) { viewModel?.setSpeechPitch(it) }
                     Text(
-                        text = "Speaking speed: ${(speechSpeed * 10).toInt() / 10f}x",
+                        text = "You can also say \u201Cspeak slower\u201D or \u201Cspeak in a deeper voice\u201D.",
                         style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Slider(
-                        value = speechSpeed,
-                        onValueChange = { speechSpeed = it },
-                        valueRange = 0.5f..2.0f,
-                        steps = 5
-                    )
-
-                    Text(
-                        text = "Speaking pitch: ${(speechPitch * 10).toInt() / 10f}x",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Slider(
-                        value = speechPitch,
-                        onValueChange = { speechPitch = it },
-                        valueRange = 0.5f..1.5f,
-                        steps = 4
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -343,30 +301,17 @@ fun ProfileScreen(
         item {
             ProfileSection(title = "Language", icon = Icons.Default.Language) {
                 Column {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Primary Language",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant
-                        ) {
-                            Text(
-                                text = selectedLanguage,
-                                style = MaterialTheme.typography.labelSmall,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        VoiceLanguage.entries.forEach { language ->
+                            FilterChip(
+                                selected = language == settings.voiceLanguage,
+                                onClick = { viewModel?.setLanguage(language) },
+                                label = { Text(language.nativeName) }
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Bengali (বাংলা) and Hindi (हिन्दी) are planned.",
+                        text = "Knowra listens, answers and speaks in this language. Buttons and menus stay in English.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -383,19 +328,19 @@ fun ProfileScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Daily Briefing",
+                            text = "Briefing reminder",
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Medium
                         )
                         Text(
-                            text = "Receive morning digest of developments across followed subjects",
+                            text = "A notification at about 8 in the morning. Tap it to hear what's new in your topics.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     Switch(
-                        checked = isDailyBriefingEnabled,
-                        onCheckedChange = { isDailyBriefingEnabled = it }
+                        checked = settings.isBriefingReminderOn,
+                        onCheckedChange = { viewModel?.setBriefingReminder(it) }
                     )
                 }
             }
@@ -405,7 +350,7 @@ fun ProfileScreen(
             ProfileSection(title = "Privacy & Data", icon = Icons.Default.Security) {
                 Column {
                     Text(
-                        text = "Knowra isolates your private research conversations and personal notes from shared topic knowledge bases. All Gemini interactions use secure text-based processing.",
+                        text = "Your chats, notes, topics and saved answers are kept on this phone and in your account. Your questions, the chat so far and your notes are sent to Google's Gemini to answer you.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -461,6 +406,26 @@ fun ProfileScreen(
             Spacer(modifier = Modifier.height(MIC_BUTTON_SPACE))
         }
     }
+}
+
+/** Saves when the finger is lifted, not at every step on the way. */
+@Composable
+private fun VoiceSlider(
+    title: String,
+    saved: Float,
+    range: ClosedFloatingPointRange<Float>,
+    steps: Int,
+    onSave: (Float) -> Unit
+) {
+    var value by remember(saved) { mutableFloatStateOf(saved) }
+    Text("$title: ${value}x", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+    Slider(
+        value = value,
+        onValueChange = { value = it },
+        onValueChangeFinished = { onSave(value) },
+        valueRange = range,
+        steps = steps
+    )
 }
 
 @Composable

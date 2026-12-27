@@ -1,5 +1,7 @@
 package com.knowra.feature.chat.presentation
 
+import com.knowra.core.common.model.VoiceLanguage
+
 /** Things that can be said to Knowra instead of a question. They run on the phone, without Gemini. */
 internal sealed interface VoiceCommand {
     data object SaveAnswer : VoiceCommand
@@ -12,6 +14,12 @@ internal sealed interface VoiceCommand {
     data object ListNotes : VoiceCommand
     data object DeleteLastNote : VoiceCommand
     data object ClearChats : VoiceCommand
+
+    /** Speaks a bit faster or slower. */
+    data class ChangeSpeed(val faster: Boolean) : VoiceCommand
+    data class ChangePitch(val higher: Boolean) : VoiceCommand
+    data class ChangeLanguage(val language: VoiceLanguage) : VoiceCommand
+    data class SetBriefingReminder(val isOn: Boolean) : VoiceCommand
     data object NewChat : VoiceCommand
     data object End : VoiceCommand
 
@@ -30,7 +38,7 @@ internal sealed interface VoiceCommand {
 private val POLITE_START = Regex("""^(?:(?:hey|hi|ok|okay),? )?(?:knowra,? |nora,? )?(?:please )?(?:(?:can|could|would) you )?(?:please )?""", RegexOption.IGNORE_CASE)
 private val POLITE_END = Regex("""(?: please| for me| thanks| thank you| knowra)+$""", RegexOption.IGNORE_CASE)
 
-private fun phrase(pattern: String) = Regex(pattern, RegexOption.IGNORE_CASE)
+private fun phrase(pattern: String) = Regex(normalize(pattern), RegexOption.IGNORE_CASE)
 
 private val SAVE = phrase("""(?:save|bookmark|keep)(?: (?:this|that|it|the|your|last|answer))+(?: (?:in|to)(?: my| the)? library)?""")
 private val REPEAT = phrase("""repeat(?: (?:this|that|it|the answer|the last answer))?(?: again)?|say (?:that|it) again""")
@@ -50,8 +58,15 @@ private val DELETE_LAST_NOTE = phrase("""(?:delete|remove) (?:my |the )?last not
 private val DELETE_NOTE = phrase("""(?:forget|(?:delete|remove) (?:my |the )?note)(?: that| about)+ (.+)""")
 private val FIND = phrase("""(?:what do i (?:already )?know|what have i (?:saved|noted)|what do my notes say) (?:about|on) (.+)|search my (?:library|notes|saved answers) for (.+)""")
 private val CLEAR_CHATS = phrase("""(?:delete|clear)(?: all)?(?: of)?(?: my| the)? (?:chats|conversations|history|chat history)""")
-private val YES = phrase("""(?:yes|yeah|yep|sure|confirm)(?: (?:please|delete (?:them|it|all)))*|delete them""")
-private val NO = phrase("""(?:no|nope|cancel|don't)(?: .*)?""")
+private val SLOWER = phrase("""(?:speak|talk|read)(?: a (?:bit|little))? (?:slower|more slowly)|slow down""")
+private val FASTER = phrase("""(?:speak|talk|read)(?: a (?:bit|little))? (?:faster|quicker)|speed up""")
+private val HIGHER = phrase("""(?:speak|talk)(?: in)?(?: a)?(?: bit| little)? higher(?: voice)?""")
+private val LOWER = phrase("""(?:speak|talk)(?: in)?(?: a)?(?: bit| little)? (?:lower|deeper)(?: voice)?""")
+private val LANGUAGE = phrase("""(?:speak|talk|answer|switch)(?: to me)?(?: in| to)? (english|bengali|bangla|hindi)""")
+private val REMINDER_ON = phrase("""(?:remind me (?:of|about)|send me|notify me about) (?:my |the )?(?:daily |morning )?briefing(?: every (?:day|morning))?|turn on (?:my |the )?(?:daily )?briefing (?:reminders?|notifications?)""")
+private val REMINDER_OFF = phrase("""(?:turn off|stop) (?:my |the )?(?:daily )?briefing (?:reminders?|notifications?)|(?:don't|stop) remind(?:ing)? me (?:of|about) (?:my |the )?briefing""")
+private val YES = phrase("""(?:yes|yeah|yep|sure|confirm)(?: (?:please|delete (?:them|it|all)))*|delete them|হ্যাঁ(?: .*)?|हा[ंँ](?: .*)?""")
+private val NO = phrase("""(?:no|nope|cancel|don't|না|नहीं|नही|ना)(?: .*)?""")
 private val UNNAMED = phrase("""(?:this|that|it|the)(?: (?:topic|subject|one))?|topic|subject""")
 
 /** "Follow the evidence that..." is a question, so longer phrases aren't taken as a topic. */
@@ -62,6 +77,19 @@ internal fun parseVoiceCommand(heard: String): VoiceCommand? {
     val exact = tidy(heard).replace(POLITE_START, "")
     val text = exact.replace(", ", " ").replace(POLITE_END, "").trim()
     return when {
+        SLOWER.matches(text) -> VoiceCommand.ChangeSpeed(faster = false)
+        FASTER.matches(text) -> VoiceCommand.ChangeSpeed(faster = true)
+        HIGHER.matches(text) -> VoiceCommand.ChangePitch(higher = true)
+        LOWER.matches(text) -> VoiceCommand.ChangePitch(higher = false)
+        LANGUAGE.matches(text) -> VoiceCommand.ChangeLanguage(
+            when (LANGUAGE.matchEntire(text)!!.groupValues[1].lowercase()) {
+                "hindi" -> VoiceLanguage.HINDI
+                "english" -> VoiceLanguage.ENGLISH
+                else -> VoiceLanguage.BENGALI
+            }
+        )
+        REMINDER_ON.matches(text) -> VoiceCommand.SetBriefingReminder(true)
+        REMINDER_OFF.matches(text) -> VoiceCommand.SetBriefingReminder(false)
         LIST_NOTES.matches(text) -> VoiceCommand.ListNotes
         DELETE_LAST_NOTE.matches(text) -> VoiceCommand.DeleteLastNote
         CLEAR_CHATS.matches(text) -> VoiceCommand.ClearChats
@@ -81,7 +109,19 @@ internal fun parseVoiceCommand(heard: String): VoiceCommand? {
         FIND.matches(text) -> VoiceCommand.FindInLibrary(FIND.matchEntire(text)!!.groupValues.drop(1).first { it.isNotEmpty() })
         DELETE_NOTE.matches(text) -> VoiceCommand.DeleteNote(DELETE_NOTE.matchEntire(text)!!.groupValues[1])
         else -> topicIn(UNFOLLOW, text) { VoiceCommand.Unfollow(it) } ?: topicIn(FOLLOW, text) { VoiceCommand.Follow(it) }
+            ?: (BENGALI_RULES + HINDI_RULES).firstNotNullOfOrNull { it.match(exact) }?.takeUnless(::isTooLong)
     }
+}
+
+private fun isTooLong(command: VoiceCommand): Boolean {
+    val words = when (command) {
+        is VoiceCommand.Follow -> command.topic
+        is VoiceCommand.Unfollow -> command.topic
+        is VoiceCommand.DeleteNote -> command.about
+        is VoiceCommand.FindInLibrary -> command.subject
+        else -> null
+    }
+    return words.orEmpty().split(' ').size > MAX_TOPIC_WORDS
 }
 
 /** The reply to a yes-or-no question, or null if it was something else. */
@@ -94,7 +134,7 @@ internal fun parseYesOrNo(heard: String): Boolean? {
     }
 }
 
-private fun tidy(heard: String): String = heard.replace('’', '\'').trim().trimEnd('.', '!', '?', ',', ' ')
+private fun tidy(heard: String): String = normalize(heard).replace('’', '\'').trim().trimEnd('.', '।', '!', '?', ',', ' ')
 
 private fun topicIn(pattern: Regex, text: String, command: (String?) -> VoiceCommand): VoiceCommand? {
     val topic = pattern.matchEntire(text)?.groupValues?.get(1)?.trim() ?: return null

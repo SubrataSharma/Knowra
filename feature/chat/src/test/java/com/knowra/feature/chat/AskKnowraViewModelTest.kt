@@ -19,6 +19,10 @@ import com.knowra.core.database.dao.UserNoteDao
 import com.knowra.core.database.entity.UserNoteEntity
 import com.knowra.core.database.entity.FollowedTopicEntity
 import com.knowra.core.database.entity.SavedResearchEntity
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.emptyPreferences
+import com.knowra.core.datastore.PreferencesDataStore
 import com.knowra.core.firebase.library.UserLibrary
 import com.knowra.feature.chat.presentation.AskStart
 import com.knowra.core.database.entity.ChatMessageEntity
@@ -71,9 +75,11 @@ class AskKnowraViewModelTest {
 
     private lateinit var chatRepository: ChatRepositoryImpl
     private lateinit var viewModel: AskKnowraViewModel
+    private val preferences = PreferencesDataStore(FakeDataStore())
     private val library =
         UserLibrary(
-            FakeSavedResearchDao(), FakeFollowedTopicDao(), fakeConversationDao, fakeChatMessageDao, FakeUserNoteDao(), fakeAuthRepo
+            FakeSavedResearchDao(), FakeFollowedTopicDao(), fakeConversationDao, fakeChatMessageDao, FakeUserNoteDao(), fakeAuthRepo,
+            preferences
         )
 
     @Before
@@ -94,7 +100,8 @@ class AskKnowraViewModelTest {
                 library = library
             ),
             tokenUsageTracker = tokenUsageTracker,
-            library = library
+            library = library,
+            preferences = preferences
         )
     }
 
@@ -365,6 +372,43 @@ class AskKnowraViewModelTest {
     }
 
     @Test
+    fun theVoice_canBeChangedByVoice() = runTest {
+        advanceUntilIdle()
+        say("speak faster")
+        say("speak faster")
+        say("speak in a deeper voice")
+        assertEquals(1.5f, viewModel.settings.value!!.speechRate)
+        assertEquals(0.75f, viewModel.settings.value!!.speechPitch)
+        repeat(9) { say("speak slower") }
+        assertEquals(0.5f, viewModel.settings.value!!.speechRate)
+
+        say("remind me of my briefing every morning")
+        assertTrue(viewModel.settings.value!!.isBriefingReminderOn)
+        say("turn off briefing reminders")
+        assertFalse(viewModel.settings.value!!.isBriefingReminderOn)
+    }
+
+    @Test
+    fun bengaliAndHindi_areSpokenAndUnderstood() = runTest {
+        advanceUntilIdle()
+        assertEquals("ঠিক আছে, এখন থেকে বাংলায় কথা বলব।", say("speak Bengali"))
+        assertTrue(say("কোয়ান্টাম কম্পিউটিং ফলো করো").startsWith("আপনি এখন কোয়ান্টাম কম্পিউটিং ফলো করছেন।".let(::nfc)))
+        assertEquals(1, library.topics().first().size)
+
+        say("আমার ব্রিফিং শোনাও")
+        assertTrue(fakeLlmProvider.lastRequest!!.systemInstruction!!.contains("Write the whole answer in Bengali"))
+
+        assertEquals("ठीक है, अब हम हिन्दी में बात करेंगे।", say("हिन्दी में बोलो"))
+        assertEquals("आपकी लाइब्रेरी में सेव हो गया।", say("इसे सेव करो"))
+        // A new language needs a new briefing.
+        say("मेरी ब्रीफिंग सुनाओ")
+        assertEquals(2, fakeLlmProvider.requestCount)
+        assertEquals("Okay, let's speak English.", say("अंग्रेज़ी में बोलो"))
+    }
+
+    private fun nfc(text: String) = java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFC)
+
+    @Test
     fun topics_canBeFollowedAndUnfollowedByVoice() = runTest {
         assertTrue(say("What topics do I follow?").startsWith("You aren't following any topics yet."))
         say("Follow quantum computing")
@@ -449,6 +493,12 @@ class FakeSavedResearchDao : SavedResearchDao {
     override suspend fun clearUserSavedResearch(userId: String) {
         items.value = items.value.filter { it.userId != userId }
     }
+}
+
+class FakeDataStore : DataStore<Preferences> {
+    override val data = MutableStateFlow(emptyPreferences())
+    override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences =
+        transform(data.value).also { data.value = it }
 }
 
 class FakeUserNoteDao : UserNoteDao {

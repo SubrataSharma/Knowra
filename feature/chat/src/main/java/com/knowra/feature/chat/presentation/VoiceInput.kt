@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import com.knowra.core.common.model.VoiceLanguage
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
@@ -46,7 +47,7 @@ class VoiceInput(
 
     private var recognizer: SpeechRecognizer? = null
 
-    fun start() {
+    fun start(language: VoiceLanguage) {
         if (isListening) return
         if (!SpeechRecognizer.isRecognitionAvailable(context)) {
             onError("Voice input isn't available on this phone. You can type your question instead.")
@@ -60,6 +61,7 @@ class VoiceInput(
                 Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                     .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                     .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE, language.locale().toLanguageTag())
             )
         }
     }
@@ -137,15 +139,17 @@ internal fun voiceErrorMessage(error: Int): String = when (error) {
 /** Remembers a [VoiceInput] and returns it with an action that asks for the microphone, then listens. */
 @Composable
 fun rememberVoiceInput(
+    language: VoiceLanguage,
     onResult: (String) -> Unit,
     onError: (String) -> Unit
 ): Pair<VoiceInput, () -> Unit> {
     val context = LocalContext.current
+    val currentLanguage by rememberUpdatedState(language)
     val currentOnResult by rememberUpdatedState(onResult)
     val currentOnError by rememberUpdatedState(onError)
     val voiceInput = remember(context) { VoiceInput(context, { currentOnResult(it) }, { currentOnError(it) }) }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) voiceInput.start() else currentOnError(MICROPHONE_DENIED)
+        if (granted) voiceInput.start(currentLanguage) else currentOnError(MICROPHONE_DENIED)
     }
 
     DisposableEffect(voiceInput) { onDispose { voiceInput.cancel() } }
@@ -154,7 +158,7 @@ fun rememberVoiceInput(
     return voiceInput to {
         val permission = Manifest.permission.RECORD_AUDIO
         if (ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED) {
-            voiceInput.start()
+            voiceInput.start(currentLanguage)
         } else {
             permissionLauncher.launch(permission)
         }

@@ -9,10 +9,15 @@ import java.time.LocalDate
 object DailyBriefing {
     const val TITLE = "Daily briefing"
 
-    /** Following other topics changes the id, so the next briefing covers them. */
-    fun conversationId(userId: String, day: LocalDate, topicIds: Collection<String>): String {
+    /** Following other topics or changing the language changes the id, so the next briefing is a new one. */
+    fun conversationId(
+        userId: String,
+        day: LocalDate,
+        topicIds: Collection<String>,
+        language: VoiceLanguage
+    ): String {
         val topics = topicIds.sorted().joinToString("|").hashCode().toUInt().toString(16)
-        return "briefing-$userId-$day-$topics"
+        return "briefing-$userId-$day-$topics-${language.code}"
     }
 
     fun question(topicNames: List<String>): String =
