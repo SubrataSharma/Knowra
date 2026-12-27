@@ -3,12 +3,15 @@ package com.knowra.app
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -17,17 +20,24 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DrawerState
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -39,57 +49,71 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.knowra.app.navigation.KnowraDestination
+import com.knowra.app.navigation.KnowraMainTopBar
+import com.knowra.app.navigation.KnowraMenu
 import com.knowra.app.navigation.KnowraNavHost
-import com.knowra.app.navigation.KnowraNavigationBar
-import com.knowra.core.designsystem.theme.KnowraTheme
 import com.knowra.core.common.auth.AuthState
 import com.knowra.core.common.auth.AuthUser
+import com.knowra.core.designsystem.theme.KnowraAccentBrush
+import com.knowra.core.designsystem.theme.KnowraBackgroundBrush
+import com.knowra.core.designsystem.theme.KnowraTheme
 import com.knowra.feature.auth.presentation.AuthViewModel
 import com.knowra.feature.auth.presentation.LoginScreen
 import com.knowra.feature.auth.presentation.RegistrationScreen
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.launch
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        // Knowra is always dark, so the status and navigation bar icons are always light.
+        val barStyle = SystemBarStyle.dark(Color.Transparent.toArgb())
+        enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
 
         setContent {
             KnowraTheme {
-                val authViewModel: AuthViewModel = hiltViewModel()
-                val authState by authViewModel.authState.collectAsStateWithLifecycle()
+                Surface(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(KnowraBackgroundBrush),
+                    color = Color.Transparent,
+                    contentColor = MaterialTheme.colorScheme.onBackground
+                ) {
+                    val authViewModel: AuthViewModel = hiltViewModel()
+                    val authState by authViewModel.authState.collectAsStateWithLifecycle()
 
-                when (val state = authState) {
-                    is AuthState.Initializing -> {
-                        AuthLoadingSplash()
-                    }
-                    is AuthState.Unauthenticated -> {
-                        AuthNavHost(viewModel = authViewModel)
-                    }
-                    is AuthState.Authenticating -> {
-                        AuthLoadingSplash()
-                    }
-                    is AuthState.Authenticated -> {
-                        KnowraMainApp(
-                            currentUser = state.user,
-                            homeViewModel = androidx.hilt.navigation.compose.hiltViewModel(),
-                            profileViewModel = androidx.hilt.navigation.compose.hiltViewModel(),
-                            onSignOut = { authViewModel.signOut() },
-                            onDeleteAccount = { deleteAccount(authViewModel) }
-                        )
-                    }
-                    is AuthState.Anonymous -> {
-                        KnowraMainApp(
-                            currentUser = state.user,
-                            homeViewModel = androidx.hilt.navigation.compose.hiltViewModel(),
-                            profileViewModel = androidx.hilt.navigation.compose.hiltViewModel(),
-                            onSignOut = { authViewModel.signOut() },
-                            onDeleteAccount = { deleteAccount(authViewModel) }
-                        )
-                    }
-                    is AuthState.AuthenticationError -> {
-                        AuthNavHost(viewModel = authViewModel)
+                    when (val state = authState) {
+                        is AuthState.Initializing -> {
+                            AuthLoadingSplash()
+                        }
+                        is AuthState.Unauthenticated -> {
+                            AuthNavHost(viewModel = authViewModel)
+                        }
+                        is AuthState.Authenticating -> {
+                            AuthLoadingSplash()
+                        }
+                        is AuthState.Authenticated -> {
+                            KnowraMainApp(
+                                currentUser = state.user,
+                                homeViewModel = androidx.hilt.navigation.compose.hiltViewModel(),
+                                profileViewModel = androidx.hilt.navigation.compose.hiltViewModel(),
+                                onSignOut = { authViewModel.signOut() },
+                                onDeleteAccount = { deleteAccount(authViewModel) }
+                            )
+                        }
+                        is AuthState.Anonymous -> {
+                            KnowraMainApp(
+                                currentUser = state.user,
+                                homeViewModel = androidx.hilt.navigation.compose.hiltViewModel(),
+                                profileViewModel = androidx.hilt.navigation.compose.hiltViewModel(),
+                                onSignOut = { authViewModel.signOut() },
+                                onDeleteAccount = { deleteAccount(authViewModel) }
+                            )
+                        }
+                        is AuthState.AuthenticationError -> {
+                            AuthNavHost(viewModel = authViewModel)
+                        }
                     }
                 }
             }
@@ -109,7 +133,7 @@ class MainActivity : ComponentActivity() {
 fun AuthLoadingSplash() {
     Surface(
         modifier = Modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.background
+        color = Color.Transparent
     ) {
         Box(
             modifier = Modifier.fillMaxSize(),
@@ -120,19 +144,19 @@ fun AuthLoadingSplash() {
                     modifier = Modifier
                         .size(64.dp)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary),
+                        .background(KnowraAccentBrush),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Default.AutoAwesome,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimary,
+                        tint = Color.White,
                         modifier = Modifier.size(36.dp)
                     )
                 }
                 Spacer(modifier = Modifier.height(16.dp))
                 Text(
-                    text = "Knowra Intelligence",
+                    text = "Knowra",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
@@ -180,47 +204,68 @@ fun KnowraMainApp(
     onDeleteAccount: () -> Unit,
     homeViewModel: com.knowra.feature.home.presentation.HomeViewModel? = null,
     profileViewModel: com.knowra.feature.profile.presentation.ProfileViewModel? = null,
-    navController: NavHostController = rememberNavController()
+    navController: NavHostController = rememberNavController(),
+    startDestination: KnowraDestination = KnowraDestination.ASK_KNOWRA
 ) {
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
 
-    val currentDestination = remember(currentRoute) {
-        when {
-            currentRoute?.startsWith(KnowraDestination.HOME.route) == true -> KnowraDestination.HOME
-            currentRoute?.startsWith(KnowraDestination.EXPLORE.route) == true -> KnowraDestination.EXPLORE
-            currentRoute?.startsWith(KnowraDestination.ASK_KNOWRA.route) == true -> KnowraDestination.ASK_KNOWRA
-            currentRoute?.startsWith(KnowraDestination.LIBRARY.route) == true -> KnowraDestination.LIBRARY
-            currentRoute?.startsWith(KnowraDestination.PROFILE.route) == true -> KnowraDestination.PROFILE
-            else -> KnowraDestination.HOME
+    // A chat opened from another screen has its own route and also counts as Ask Knowra.
+    val currentDestination = when (currentRoute) {
+        null -> startDestination
+        else -> KnowraDestination.entries.find { it.route == currentRoute } ?: KnowraDestination.ASK_KNOWRA
+    }
+
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
+    val navigateTo: (KnowraDestination) -> Unit = { destination ->
+        scope.launch { drawerState.close() }
+        navController.navigate(destination.route) {
+            popUpTo(navController.graph.findStartDestination().id)
+            launchSingleTop = true
         }
     }
 
-    Scaffold(
-        modifier = Modifier.fillMaxSize(),
-        bottomBar = {
-            KnowraNavigationBar(
-                currentDestination = currentDestination,
-                onNavigateToDestination = { destination ->
-                    navController.navigate(destination.route) {
-                        popUpTo(navController.graph.findStartDestination().id) {
-                            saveState = true
-                        }
-                        launchSingleTop = true
-                        restoreState = true
-                    }
-                }
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        drawerContent = { KnowraMenu(currentDestination, onNavigateToDestination = navigateTo) }
+    ) {
+        Scaffold(
+            containerColor = Color.Transparent,
+            contentColor = MaterialTheme.colorScheme.onBackground,
+            topBar = {
+                KnowraMainTopBar(
+                    currentDestination = currentDestination,
+                    onOpenMenu = {
+                        focusManager.clearFocus()
+                        scope.launch { drawerState.open() }
+                    },
+                    onOpenProfile = { navigateTo(KnowraDestination.PROFILE) }
+                )
+            }
+        ) { innerPadding ->
+            KnowraNavHost(
+                navController = navController,
+                currentUser = currentUser,
+                onSignOut = onSignOut,
+                onDeleteAccount = onDeleteAccount,
+                homeViewModel = homeViewModel,
+                profileViewModel = profileViewModel,
+                startDestination = startDestination,
+                modifier = Modifier
+                    .padding(innerPadding)
+                    .consumeWindowInsets(innerPadding)
             )
         }
-    ) { innerPadding ->
-        KnowraNavHost(
-            navController = navController,
-            currentUser = currentUser,
-            onSignOut = onSignOut,
-            onDeleteAccount = onDeleteAccount,
-            homeViewModel = homeViewModel,
-            profileViewModel = profileViewModel,
-            modifier = Modifier.padding(innerPadding)
-        )
     }
+    // Declared after the screens, so Back closes an open menu first.
+    CloseMenuOnBack(drawerState)
+}
+
+/** Kept apart so that opening the menu doesn't rebuild the whole screen behind it. */
+@Composable
+private fun CloseMenuOnBack(drawerState: DrawerState) {
+    val scope = rememberCoroutineScope()
+    BackHandler(enabled = drawerState.isOpen) { scope.launch { drawerState.close() } }
 }

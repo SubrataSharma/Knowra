@@ -1,5 +1,6 @@
 package com.knowra.app.navigation
 
+import android.net.Uri
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -19,6 +20,8 @@ import com.knowra.feature.profile.presentation.ProfileScreen
 import com.knowra.feature.profile.presentation.ProfileViewModel
 import com.knowra.feature.research.presentation.ExploreScreen
 
+private const val ASK_ABOUT_ROUTE = "ask_about"
+
 @Composable
 fun KnowraNavHost(
     navController: NavHostController,
@@ -27,61 +30,45 @@ fun KnowraNavHost(
     onDeleteAccount: () -> Unit,
     homeViewModel: HomeViewModel? = null,
     profileViewModel: ProfileViewModel? = null,
+    startDestination: KnowraDestination = KnowraDestination.ASK_KNOWRA,
     modifier: Modifier = Modifier
 ) {
+    // Opens a chat above the current screen, so Back returns to where the question came from.
+    val askAbout: (String) -> Unit = { prompt -> navController.navigate("$ASK_ABOUT_ROUTE?prompt=${Uri.encode(prompt)}") }
+
     NavHost(
         navController = navController,
-        startDestination = KnowraDestination.HOME.route,
+        startDestination = startDestination.route,
         enterTransition = { fadeIn(animationSpec = tween(250)) },
         exitTransition = { fadeOut(animationSpec = tween(250)) },
         popEnterTransition = { fadeIn(animationSpec = tween(250)) },
         popExitTransition = { fadeOut(animationSpec = tween(250)) },
         modifier = modifier
     ) {
-        composable(route = KnowraDestination.HOME.route) {
-            HomeScreen(
-                onNavigateToAskKnowra = { prompt ->
-                    if (prompt != null) {
-                        navController.navigate("${KnowraDestination.ASK_KNOWRA.route}?initialPrompt=$prompt")
-                    } else {
-                        navController.navigate(KnowraDestination.ASK_KNOWRA.route)
-                    }
-                },
-                onNavigateToTopic = { topicId ->
-                    navController.navigate("${KnowraDestination.ASK_KNOWRA.route}?initialPrompt=Explain topic $topicId")
-                },
-                viewModel = homeViewModel
-            )
-        }
-
-        composable(route = KnowraDestination.EXPLORE.route) {
-            ExploreScreen(
-                onNavigateToAskKnowraWithTopic = { topicName ->
-                    navController.navigate("${KnowraDestination.ASK_KNOWRA.route}?initialPrompt=Research on $topicName")
-                }
-            )
+        composable(route = KnowraDestination.ASK_KNOWRA.route) {
+            AskKnowraScreen(userName = currentUser?.displayName)
         }
 
         composable(
-            route = "${KnowraDestination.ASK_KNOWRA.route}?initialPrompt={initialPrompt}",
-            arguments = listOf(
-                navArgument("initialPrompt") {
-                    type = NavType.StringType
-                    nullable = true
-                    defaultValue = null
-                }
-            )
+            route = "$ASK_ABOUT_ROUTE?prompt={prompt}",
+            arguments = listOf(navArgument("prompt") { type = NavType.StringType })
         ) { backStackEntry ->
-            val prompt = backStackEntry.arguments?.getString("initialPrompt")
-            AskKnowraScreen(initialPrompt = prompt)
+            AskKnowraScreen(
+                initialPrompt = backStackEntry.arguments?.getString("prompt"),
+                userName = currentUser?.displayName
+            )
+        }
+
+        composable(route = KnowraDestination.BRIEFING.route) {
+            HomeScreen(onNavigateToAskKnowra = askAbout, viewModel = homeViewModel)
+        }
+
+        composable(route = KnowraDestination.EXPLORE.route) {
+            ExploreScreen(onNavigateToAskKnowraWithTopic = askAbout)
         }
 
         composable(route = KnowraDestination.LIBRARY.route) {
-            LibraryScreen(
-                onNavigateToConversation = { convId ->
-                    navController.navigate("${KnowraDestination.ASK_KNOWRA.route}?initialPrompt=Continue conversation $convId")
-                }
-            )
+            LibraryScreen(onNavigateToConversation = { convId -> askAbout("Continue conversation $convId") })
         }
 
         composable(route = KnowraDestination.PROFILE.route) {
