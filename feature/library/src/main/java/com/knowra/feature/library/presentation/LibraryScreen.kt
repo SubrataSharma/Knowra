@@ -43,6 +43,7 @@ import com.knowra.core.ai.parsing.decodeSourceNames
 import com.knowra.core.common.model.EvidenceStatus
 import com.knowra.core.database.entity.ConversationEntity
 import com.knowra.core.database.entity.SavedResearchEntity
+import com.knowra.core.database.entity.UserNoteEntity
 import com.knowra.core.designsystem.components.EvidenceStatusBadge
 import com.knowra.core.designsystem.components.KnowraCard
 import com.knowra.core.designsystem.components.MIC_BUTTON_SPACE
@@ -61,6 +62,7 @@ fun LibraryScreen(
     var search by rememberSaveable { mutableStateOf("") }
     val isMatch: (List<String?>) -> Boolean = { texts -> texts.any { it?.contains(search.trim(), ignoreCase = true) == true } }
     val answers = uiState.savedAnswers.filter { isMatch(listOf(it.title, it.summary, it.detailedExplanation)) }
+    val notes = uiState.notes.filter { isMatch(listOf(it.content)) }
     val chats = uiState.chats.filter { isMatch(listOf(it.title)) }
 
     Column(modifier.fillMaxSize()) {
@@ -77,7 +79,8 @@ fun LibraryScreen(
         )
         PrimaryTabRow(selectedTabIndex = tab, containerColor = Color.Transparent) {
             Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Saved answers") })
-            Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Chats") })
+            Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Notes") })
+            Tab(selected = tab == 2, onClick = { tab = 2 }, text = { Text("Chats") })
         }
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
@@ -94,6 +97,13 @@ fun LibraryScreen(
                 }
                 tab == 0 -> items(answers, key = { it.id }) { answer ->
                     SavedAnswerCard(answer, onListen = { onListen(answer.id) }, onRemove = { viewModel?.remove(answer.id) })
+                }
+                tab == 1 -> {
+                    item { NewNote(onAdd = { viewModel?.addNote(it) }) }
+                    if (notes.isEmpty() && search.isNotBlank()) item { EmptyNote("No notes match your search.") }
+                    items(notes, key = { it.id }) { note ->
+                        NoteCard(note, onDelete = { viewModel?.deleteNote(note.id) })
+                    }
                 }
                 chats.isEmpty() -> item {
                     EmptyNote(
@@ -149,6 +159,43 @@ private fun SavedAnswerCard(answer: SavedResearchEntity, onListen: () -> Unit, o
                 TextButton(onClick = onRemove) { Text("Remove") }
                 Spacer(Modifier.weight(1f))
                 TimeAgo(answer.savedAt)
+            }
+        }
+    }
+}
+
+@Composable
+private fun NewNote(onAdd: (String) -> Unit) {
+    var text by rememberSaveable { mutableStateOf("") }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            "Tap the microphone and say \u201Ctake a note\u201D and your note, or type it here. Knowra uses your notes when it answers. To change how it answers, start with \u201Cfrom now on\u201D.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        OutlinedTextField(
+            value = text,
+            onValueChange = { text = it },
+            placeholder = { Text("New note") },
+            trailingIcon = {
+                TextButton(onClick = { onAdd(text); text = "" }, enabled = text.isNotBlank()) { Text("Add") }
+            },
+            shape = RoundedCornerShape(16.dp),
+            maxLines = 4,
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
+
+@Composable
+private fun NoteCard(note: UserNoteEntity, onDelete: () -> Unit) {
+    KnowraCard {
+        Column {
+            Text(note.content, style = MaterialTheme.typography.bodyMedium)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TimeAgo(note.updatedAt)
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = onDelete) { Text("Delete") }
             }
         }
     }

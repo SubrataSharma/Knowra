@@ -179,6 +179,7 @@ private class TestSavedResearchDao : SavedResearchDao {
 }
 
 private class TestUserNoteDao : UserNoteDao {
+    override suspend fun deleteSyncedExcept(userId: String, remoteIds: List<String>) = Unit
     private val notes = MutableStateFlow<Map<String, UserNoteEntity>>(emptyMap())
 
     override fun getUserNotes(userId: String): Flow<List<UserNoteEntity>> =

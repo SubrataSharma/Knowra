@@ -20,4 +20,6 @@ Speaking is the main way to use Knowra. Chat and typing are the backup.
 - Everything runs in the app with Firebase. Another backend can come later.
 - No sample content and no buttons that only pretend to work.
 - Sources and evidence ratings come from Google Search, never from what the model writes.
+- Google's terms don't allow collecting search answers automatically or learning from them. People save answers one by
+  one, and only their own notes are given to the model.
 - Source links are kept in memory only. Google's terms don't allow saving them.

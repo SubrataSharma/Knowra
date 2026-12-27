@@ -22,6 +22,10 @@ interface UserNoteDao {
     @Query("DELETE FROM user_notes WHERE id = :id AND userId = :userId")
     suspend fun deleteNote(id: String, userId: String)
 
+    /** Removes notes that were deleted on another phone. Ones not uploaded yet stay. */
+    @Query("DELETE FROM user_notes WHERE userId = :userId AND isSynced = 1 AND id NOT IN (:remoteIds)")
+    suspend fun deleteSyncedExcept(userId: String, remoteIds: List<String>)
+
     @Query("DELETE FROM user_notes WHERE userId = :userId")
     suspend fun clearUserNotes(userId: String)
 

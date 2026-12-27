@@ -8,10 +8,11 @@ import com.knowra.core.ai.usage.DailyUsageStats
 import com.knowra.core.ai.usage.TokenUsageTracker
 import com.knowra.core.ai.parsing.encodeSourceNames
 import com.knowra.core.common.ErrorMapper
+import com.knowra.core.common.Result
 import com.knowra.core.common.model.DailyBriefing
-import com.knowra.core.common.model.spokenList
 import com.knowra.core.common.onFailure
 import com.knowra.core.common.onSuccess
+import com.knowra.core.database.entity.UserNoteEntity
 import com.knowra.core.firebase.library.UserLibrary
 import com.knowra.feature.chat.domain.model.Message
 import com.knowra.feature.chat.domain.model.MessageStatus
@@ -79,6 +80,9 @@ class AskKnowraViewModel @Inject constructor(
     private var activeGenerationJob: Job? = null
     private var observeMessagesJob: Job? = null
     private var commandJob: Job? = null
+
+    /** Set while the next words answer whether all chats should be deleted. */
+    private var isConfirmingClear = false
 
     init {
         // The app opens ready for a new question. The latest chat is one tap away.
@@ -167,6 +171,14 @@ class AskKnowraViewModel @Inject constructor(
     /** Sends what was heard straight away. The answer will be read aloud. */
     fun onHeard(question: String) {
         if (_uiState.value.voicePhase != VoicePhase.LISTENING) return
+        if (isConfirmingClear) {
+            isConfirmingClear = false
+            when (parseYesOrNo(question)) {
+                true -> return thinkThenSay { clearChats() }
+                false -> return thinkThenSay { SpokenReplies.NOTHING_DELETED }
+                null -> Unit
+            }
+        }
         when (val command = parseVoiceCommand(question)) {
             null -> {
                 _uiState.update { it.copy(voicePhase = VoicePhase.THINKING) }
@@ -198,60 +210,85 @@ class AskKnowraViewModel @Inject constructor(
         VoiceCommand.SaveAnswer -> {
             val answer = lastAnswer()
             when {
-                answer == null -> "There's no answer to save yet."
-                answer.id in savedAnswerIds.value -> "That's already in your library."
+                answer == null -> SpokenReplies.NOTHING_TO_SAVE
+                answer.id in savedAnswerIds.value -> SpokenReplies.ALREADY_SAVED
                 else -> {
                     save(answer)
-                    "Saved to your library."
+                    SpokenReplies.SAVED
                 }
             }
         }
-        VoiceCommand.RepeatAnswer -> lastAnswer()?.spokenAnswer() ?: "There's no answer to repeat yet."
+        VoiceCommand.RepeatAnswer -> lastAnswer()?.spokenAnswer() ?: SpokenReplies.NOTHING_TO_REPEAT
         VoiceCommand.PlayBriefing -> playBriefing()
-        VoiceCommand.ListTopics -> {
-            val topics = library.topics().first().map { it.topicName }
-            if (topics.isEmpty()) NO_TOPICS else "You follow ${spokenList(topics)}."
-        }
-        VoiceCommand.ListSavedAnswers -> {
-            val answers = library.savedAnswers().first()
-            when (answers.size) {
-                0 -> NOTHING_SAVED
-                1 -> "You have one saved answer: ${answers.first().title.trimEnd('?', '.')}. $HOW_TO_HEAR_IT"
-                else -> "You have ${answers.size} saved answers. The newest are: " +
-                    answers.take(3).joinToString(". ") { it.title.trimEnd('?', '.') } + ". $HOW_TO_HEAR_IT"
-            }
-        }
+        VoiceCommand.ListTopics -> library.topics().first().map { it.topicName }
+            .ifEmpty { null }?.let(SpokenReplies::topics) ?: SpokenReplies.NO_TOPICS
+        VoiceCommand.ListSavedAnswers -> library.savedAnswers().first().map { it.title }
+            .ifEmpty { null }?.let(SpokenReplies::savedAnswers) ?: SpokenReplies.NOTHING_SAVED
         VoiceCommand.ReadSavedAnswer ->
-            library.savedAnswers().first().firstOrNull()?.let { readSaved(it.id) } ?: NOTHING_SAVED
-        VoiceCommand.ContinueLastChat -> {
-            val chat = library.chats().first().firstOrNull()
-            if (chat == null) "You don't have any chats yet."
-            else {
-                startNewConversation()
-                selectConversation(chat.id)
-                "Here's your last chat: ${chat.title.trimEnd('?', '.')}. What would you like to know?"
-            }
-        }
+            library.savedAnswers().first().firstOrNull()?.let { readSaved(it.id) } ?: SpokenReplies.NOTHING_SAVED
+        VoiceCommand.ContinueLastChat -> library.chats().first().firstOrNull()?.let { chat ->
+            startNewConversation()
+            selectConversation(chat.id)
+            SpokenReplies.lastChat(chat.title)
+        } ?: SpokenReplies.NO_CHATS
         VoiceCommand.NewChat -> {
             startNewConversation()
-            "Okay, new chat. What would you like to know?"
+            SpokenReplies.NEW_CHAT
         }
         is VoiceCommand.Follow -> when {
-            command.topic == null || !library.follow(command.topic) -> "Which topic? Say follow, and then its name."
-            else -> "You're now following ${command.topic}. It will be in your daily briefing."
+            command.topic == null || !library.follow(command.topic) -> SpokenReplies.WHICH_TOPIC_TO_FOLLOW
+            else -> SpokenReplies.following(command.topic)
         }
         is VoiceCommand.Unfollow -> when {
-            command.topic == null -> "Which topic? Say unfollow, and then its name."
-            library.unfollow(command.topic) -> "You're no longer following ${command.topic}."
-            else -> "You weren't following ${command.topic}."
+            command.topic == null -> SpokenReplies.WHICH_TOPIC_TO_UNFOLLOW
+            library.unfollow(command.topic) -> SpokenReplies.unfollowed(command.topic)
+            else -> SpokenReplies.wasNotFollowing(command.topic)
+        }
+        is VoiceCommand.AddNote -> when {
+            command.text == null || !library.addNote(command.text) -> SpokenReplies.WHAT_TO_NOTE
+            else -> SpokenReplies.noted(command.text)
+        }
+        VoiceCommand.ListNotes -> library.notes().first().map { it.content }
+            .ifEmpty { null }?.let(SpokenReplies::notes) ?: SpokenReplies.NO_NOTES
+        VoiceCommand.DeleteLastNote ->
+            library.notes().first().firstOrNull()?.let { deleteNote(it) } ?: SpokenReplies.NO_NOTES
+        is VoiceCommand.DeleteNote -> {
+            val matches = library.findNotes(command.about)
+            when (matches.size) {
+                0 -> SpokenReplies.NO_SUCH_NOTE
+                1 -> deleteNote(matches.first())
+                else -> SpokenReplies.severalNotesMatch(matches.size)
+            }
+        }
+        is VoiceCommand.FindInLibrary -> SpokenReplies.knownAbout(
+            subject = command.subject,
+            notes = library.findNotes(command.subject).map { it.content },
+            answers = library.findSavedAnswers(command.subject).map { it.title to it.summary }
+        )
+        VoiceCommand.ClearChats -> {
+            isConfirmingClear = true
+            SpokenReplies.CONFIRM_CLEARING_CHATS
         }
         VoiceCommand.End -> null
+    }
+
+    private suspend fun deleteNote(note: UserNoteEntity): String {
+        library.deleteNote(note.id)
+        return SpokenReplies.noteDeleted(note.content)
+    }
+
+    private suspend fun clearChats(): String = when (val result = library.clearChats()) {
+        is Result.Failure -> ErrorMapper.toUserFriendlyMessage(result.error)
+        else -> {
+            startNewConversation()
+            SpokenReplies.CHATS_CLEARED
+        }
     }
 
     /** Reads today's briefing, and asks Gemini for it first if it hasn't been made yet. */
     private suspend fun playBriefing(): String? {
         val topics = library.topics().first()
-        if (topics.isEmpty()) return NO_TOPICS
+        if (topics.isEmpty()) return SpokenReplies.NO_TOPICS
         val briefingId = library.briefingId(LocalDate.now(), topics)
         val finished = observeMessagesUseCase(briefingId).first()
             .lastOrNull { it.role == "ASSISTANT" && it.status == MessageStatus.COMPLETED }
@@ -270,7 +307,7 @@ class AskKnowraViewModel @Inject constructor(
 
     private suspend fun readSaved(answerId: String): String {
         val saved = library.savedAnswers().first().find { it.id == answerId }
-            ?: return "That answer isn't in your library anymore."
+            ?: return SpokenReplies.SAVED_ANSWER_GONE
         library.chatOfAnswer(answerId)?.let(::selectConversation)
         return listOfNotNull(saved.directAnswer ?: saved.summary, saved.detailedExplanation).joinToString("\n")
     }
@@ -304,6 +341,7 @@ class AskKnowraViewModel @Inject constructor(
 
     fun endVoiceConversation() {
         commandJob?.cancel()
+        isConfirmingClear = false
         if (_uiState.value.voicePhase == VoicePhase.THINKING) cancelGeneration()
         _uiState.update { it.copy(voicePhase = VoicePhase.OFF) }
     }
@@ -420,10 +458,3 @@ class AskKnowraViewModel @Inject constructor(
         _uiState.update { it.copy(errorMessage = null) }
     }
 }
-
-private const val NOTHING_SAVED = "You haven't saved any answers yet. After an answer, say: save this."
-
-private const val HOW_TO_HEAR_IT = "To hear the newest one, say: read my saved answer."
-
-private const val NO_TOPICS =
-    "You aren't following any topics yet. Say follow, and then a topic. For example: follow quantum computing."

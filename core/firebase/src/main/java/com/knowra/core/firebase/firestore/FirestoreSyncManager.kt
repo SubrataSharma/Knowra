@@ -294,6 +294,9 @@ class FirestoreSyncManager @Inject constructor(
             if (remoteNotes.isNotEmpty()) {
                 userNoteDao.upsertNotes(remoteNotes)
             }
+            if (!remoteDocs.metadata.isFromCache) {
+                userNoteDao.deleteSyncedExcept(userId, remoteNotes.map { it.id })
+            }
 
             Result.success(Unit)
         } catch (e: Exception) {
@@ -349,6 +352,11 @@ class FirestoreSyncManager @Inject constructor(
     /** Doesn't wait: without a connection, Firestore keeps the deletion and sends it later. */
     fun deleteSavedResearchRemote(id: String, userId: String) {
         firestore?.collection("users")?.document(userId)?.collection("savedResearch")?.document(id)?.delete()
+    }
+
+    /** Doesn't wait, like [deleteSavedResearchRemote]. */
+    fun deleteNoteRemote(id: String, userId: String) {
+        firestore?.collection("users")?.document(userId)?.collection("notes")?.document(id)?.delete()
     }
 
     /** Doesn't wait, like [deleteSavedResearchRemote]. */

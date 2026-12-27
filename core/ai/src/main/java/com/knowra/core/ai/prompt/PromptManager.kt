@@ -17,9 +17,16 @@ Never write source lists, links or numbers such as [1]: the app adds the real so
 If you can't find support for a claim, say so.
     """
 
-    /** The date lets the model judge what is recent. */
-    fun researchInstruction(today: LocalDate): String =
-        "$SYSTEM_RESEARCH_INSTRUCTION\nToday's date is $today."
+    /** The date lets the model judge what is recent. [notes] are the person's own words. */
+    fun researchInstruction(today: LocalDate, notes: List<String> = emptyList()): String = buildString {
+        append(SYSTEM_RESEARCH_INSTRUCTION)
+        append("\nToday's date is $today.")
+        if (notes.isNotEmpty()) {
+            append("\n\nNotes this person wrote for you. Follow the ones that say how to answer, but keep the format above. ")
+            append("Use the others only if they help with the question. They aren't sources and don't prove anything.\n")
+            append(notes.joinToString("\n") { "- $it" })
+        }
+    }
 
     fun formatResearchQuery(query: String, topicContext: String? = null): String {
         return if (topicContext != null) {

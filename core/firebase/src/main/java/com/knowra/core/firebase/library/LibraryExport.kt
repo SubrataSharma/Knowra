@@ -5,16 +5,21 @@ import com.knowra.core.database.entity.ChatMessageEntity
 import com.knowra.core.database.entity.ConversationEntity
 import com.knowra.core.database.entity.FollowedTopicEntity
 import com.knowra.core.database.entity.SavedResearchEntity
+import com.knowra.core.database.entity.UserNoteEntity
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 internal fun libraryAsText(
+    notes: List<UserNoteEntity>,
     topics: List<FollowedTopicEntity>,
     savedAnswers: List<SavedResearchEntity>,
     chats: List<Pair<ConversationEntity, List<ChatMessageEntity>>>
 ): String = buildString {
     appendLine("MY KNOWRA LIBRARY")
+
+    appendLine("\n\nMY NOTES (${notes.size})\n")
+    notes.forEach { appendLine("- ${it.content} (${date(it.createdAt)})") }
 
     appendLine("\n\nTOPICS I FOLLOW (${topics.size})\n")
     topics.forEach { appendLine("- ${it.topicName}") }

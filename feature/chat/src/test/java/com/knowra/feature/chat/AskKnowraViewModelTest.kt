@@ -15,6 +15,8 @@ import com.knowra.core.database.dao.ChatMessageDao
 import com.knowra.core.database.dao.ConversationDao
 import com.knowra.core.database.dao.FollowedTopicDao
 import com.knowra.core.database.dao.SavedResearchDao
+import com.knowra.core.database.dao.UserNoteDao
+import com.knowra.core.database.entity.UserNoteEntity
 import com.knowra.core.database.entity.FollowedTopicEntity
 import com.knowra.core.database.entity.SavedResearchEntity
 import com.knowra.core.firebase.library.UserLibrary
@@ -70,7 +72,9 @@ class AskKnowraViewModelTest {
     private lateinit var chatRepository: ChatRepositoryImpl
     private lateinit var viewModel: AskKnowraViewModel
     private val library =
-        UserLibrary(FakeSavedResearchDao(), FakeFollowedTopicDao(), fakeConversationDao, fakeChatMessageDao, fakeAuthRepo)
+        UserLibrary(
+            FakeSavedResearchDao(), FakeFollowedTopicDao(), fakeConversationDao, fakeChatMessageDao, FakeUserNoteDao(), fakeAuthRepo
+        )
 
     @Before
     fun setUp() = runTest {
@@ -86,7 +90,8 @@ class AskKnowraViewModelTest {
                 chatRepository = chatRepository,
                 llmProvider = fakeLlmProvider,
                 authRepository = fakeAuthRepo,
-                tokenUsageTracker = tokenUsageTracker
+                tokenUsageTracker = tokenUsageTracker,
+                library = library
             ),
             tokenUsageTracker = tokenUsageTracker,
             library = library
@@ -318,6 +323,48 @@ class AskKnowraViewModelTest {
     }
 
     @Test
+    fun notes_areTakenFoundAndDeletedByVoice_andGivenToTheModel() = runTest {
+        assertTrue(say("read my notes").startsWith("You don't have any notes yet."))
+        assertEquals("Noted: Solid state batteries last longer.", say("take a note: solid state batteries last longer"))
+        say("remember that I'm a nurse")
+        say("remember that I'm a nurse")
+        say("From now on, answer in simple words")
+        assertEquals(3, library.notes().first().size)
+        assertEquals(0, fakeLlmProvider.requestCount)
+
+        say("Explain sparse attention")
+        val instruction = fakeLlmProvider.lastRequest!!.systemInstruction!!
+        assertTrue(instruction.contains("- I'm a nurse"))
+        assertTrue(instruction.indexOf("- From now on") < instruction.indexOf("- I'm a nurse"))
+
+        say("save this")
+        assertEquals("You noted: Solid state batteries last longer.", say("what do I know about battery"))
+        assertTrue(say("what do I know about sparse attention").contains("You saved this about Explain sparse attention."))
+        assertEquals("You have no notes or saved answers about whales.", say("what do I know about whales"))
+
+        assertEquals("I deleted this note: I'm a nurse.", say("forget that I'm a nurse"))
+        assertEquals("I couldn't find a note about that.", say("forget about whales"))
+        assertEquals(1, fakeLlmProvider.requestCount)
+    }
+
+    @Test
+    fun clearingChatsByVoice_needsAYes() = runTest {
+        say("Explain sparse attention")
+        assertTrue(say("delete all my chats").contains("Say yes"))
+        assertEquals("Okay, nothing was deleted.", say("no"))
+        assertEquals(1, library.chats().first().size)
+
+        // Anything other than a yes keeps the chats, and a later yes doesn't count.
+        say("delete all my chats")
+        say("new chat")
+        assertEquals(1, library.chats().first().size)
+
+        say("delete all my chats")
+        assertEquals("All your chats were deleted.", say("yes, delete them"))
+        assertTrue(library.chats().first().isEmpty())
+    }
+
+    @Test
     fun topics_canBeFollowedAndUnfollowedByVoice() = runTest {
         assertTrue(say("What topics do I follow?").startsWith("You aren't following any topics yet."))
         say("Follow quantum computing")
@@ -402,6 +449,25 @@ class FakeSavedResearchDao : SavedResearchDao {
     override suspend fun clearUserSavedResearch(userId: String) {
         items.value = items.value.filter { it.userId != userId }
     }
+}
+
+class FakeUserNoteDao : UserNoteDao {
+    private val items = MutableStateFlow<List<UserNoteEntity>>(emptyList())
+
+    override fun getUserNotes(userId: String) = items.map { all -> all.filter { it.userId == userId }.reversed() }
+    override suspend fun upsertNote(note: UserNoteEntity) = upsertNotes(listOf(note))
+    override suspend fun upsertNotes(notes: List<UserNoteEntity>) {
+        items.value = items.value.filter { old -> notes.none { it.id == old.id } } + notes
+    }
+    override suspend fun deleteNote(id: String, userId: String) {
+        items.value = items.value.filterNot { it.id == id && it.userId == userId }
+    }
+    override suspend fun deleteSyncedExcept(userId: String, remoteIds: List<String>) = Unit
+    override suspend fun clearUserNotes(userId: String) {
+        items.value = items.value.filter { it.userId != userId }
+    }
+    override suspend fun getUnsyncedNotes(userId: String) = items.value.filter { !it.isSynced }
+    override suspend fun markSynced(id: String, userId: String) = Unit
 }
 
 class FakeFollowedTopicDao : FollowedTopicDao {
