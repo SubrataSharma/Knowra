@@ -13,14 +13,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -30,6 +28,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.knowra.core.designsystem.theme.AccentBlue
@@ -42,17 +41,21 @@ import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.sin
 
-/** The round gradient button that starts and stops listening. */
+/** The round gradient button for talking to Knowra. It glows more while [isActive]. */
 @Composable
 fun KnowraMicButton(
-    isListening: Boolean,
+    icon: ImageVector,
+    description: String,
+    isActive: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
 ) {
-    val glow = if (isListening) 0.6f else 0.28f
+    val glow = if (isActive) 0.6f else 0.28f
     Box(
         modifier = modifier
             .size(60.dp)
+            .alpha(if (enabled) 1f else 0.4f)
             .drawBehind {
                 val radius = size.minDimension * 0.95f
                 drawCircle(
@@ -65,12 +68,12 @@ fun KnowraMicButton(
             }
             .clip(CircleShape)
             .background(KnowraAccentBrush)
-            .clickable(role = Role.Button, onClick = onClick),
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Icon(
-            imageVector = if (isListening) Icons.Default.Stop else Icons.Default.Mic,
-            contentDescription = if (isListening) "Stop listening" else "Ask by voice",
+            imageVector = icon,
+            contentDescription = description,
             tint = Color.White,
             modifier = Modifier.size(26.dp)
         )

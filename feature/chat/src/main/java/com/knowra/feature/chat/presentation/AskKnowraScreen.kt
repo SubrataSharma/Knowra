@@ -33,8 +33,6 @@ import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Error
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Stop
@@ -49,6 +47,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -61,6 +60,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -91,18 +91,51 @@ fun AskKnowraScreen(
 
     var textInput by remember { mutableStateOf("") }
 
-    val (voiceInput, startListening) = rememberVoiceInput(
-        onResult = { spoken -> textInput = if (textInput.isBlank()) spoken else "${textInput.trim()} $spoken" },
-        onError = { message -> Toast.makeText(context, message, Toast.LENGTH_LONG).show() }
+    // A spoken conversation needs only the microphone button: what is heard goes to Gemini at once,
+    // the answer is read aloud, and then the phone listens again. Typed questions stay silent.
+    val showMessage: (String) -> Unit = { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
+    val voiceOutput = rememberVoiceOutput()
+    val (voiceInput, listen) = rememberVoiceInput(
+        onResult = viewModel::onHeard,
+        onError = { message ->
+            viewModel.endVoiceConversation()
+            showMessage(message)
+        }
     )
-    BackHandler(enabled = voiceInput.isListening) { voiceInput.cancel() }
+    val voicePhase = uiState.voicePhase
+    val isVoiceOn = voicePhase != VoicePhase.OFF
+    var readAloudMessageId by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(voicePhase) {
+        if (isVoiceOn) readAloudMessageId = null
+        if (voicePhase != VoicePhase.LISTENING) voiceInput.cancel()
+        when (voicePhase) {
+            VoicePhase.LISTENING -> {
+                voiceOutput.stop()
+                listen()
+            }
+            VoicePhase.SPEAKING -> voiceOutput.speak(
+                text = uiState.spokenAnswer,
+                onDone = viewModel::onAnswerSpoken,
+                onError = {
+                    viewModel.endVoiceConversation()
+                    showMessage(CANNOT_SPEAK)
+                }
+            )
+            else -> voiceOutput.stop()
+        }
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        viewModel.endVoiceConversation()
+        voiceOutput.stop()
+        readAloudMessageId = null
+    }
+    BackHandler(enabled = isVoiceOn) { viewModel.endVoiceConversation() }
+    KeepScreenOn(isVoiceOn)
 
     // Read again whenever the screen becomes visible, so the greeting follows the time of day.
     var hourOfDay by remember { mutableIntStateOf(Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) }
     LifecycleEventEffect(Lifecycle.Event.ON_START) { hourOfDay = Calendar.getInstance().get(Calendar.HOUR_OF_DAY) }
-
-    var activeSpeakingMessageId by remember { mutableStateOf<String?>(null) }
-    var isTtsPaused by remember { mutableStateOf(false) }
 
     LaunchedEffect(initialPrompt) {
         if (!initialPrompt.isNullOrBlank() && messages.isEmpty()) {
@@ -152,7 +185,7 @@ fun AskKnowraScreen(
             }
         }
 
-        AnimatedVisibility(visible = activeSpeakingMessageId != null) {
+        AnimatedVisibility(visible = readAloudMessageId != null) {
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -172,26 +205,15 @@ fun AskKnowraScreen(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = if (isTtsPaused) "Speech Paused" else "Speaking response aloud...",
+                        text = "Reading aloud...",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSecondaryContainer,
                         modifier = Modifier.weight(1f)
                     )
                     IconButton(
-                        onClick = { isTtsPaused = !isTtsPaused },
-                        modifier = Modifier.size(28.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (isTtsPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
-                            contentDescription = if (isTtsPaused) "Resume" else "Pause",
-                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                    IconButton(
                         onClick = {
-                            activeSpeakingMessageId = null
-                            isTtsPaused = false
+                            voiceOutput.stop()
+                            readAloudMessageId = null
                         },
                         modifier = Modifier.size(28.dp)
                     ) {
@@ -208,11 +230,19 @@ fun AskKnowraScreen(
 
         val isEmptyChat = messages.isEmpty() && !uiState.isGenerating
 
-        if (voiceInput.isListening) {
-            ListeningPanel(
-                level = voiceInput.level,
-                transcript = voiceInput.transcript,
-                isFinishing = voiceInput.isFinishing,
+        if (isVoiceOn) {
+            VoicePanel(
+                phase = voicePhase,
+                level = when (voicePhase) {
+                    VoicePhase.LISTENING -> voiceInput.level
+                    VoicePhase.SPEAKING -> 0.6f
+                    else -> 0f
+                },
+                text = when (voicePhase) {
+                    VoicePhase.LISTENING -> voiceInput.transcript
+                    VoicePhase.SPEAKING -> uiState.spokenAnswer
+                    else -> messages.lastOrNull { it.role == "USER" }?.content.orEmpty()
+                },
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
@@ -238,13 +268,21 @@ fun AskKnowraScreen(
                 } else {
                     AssistantResearchCard(
                         message = msg,
-                        isSpeaking = activeSpeakingMessageId == msg.id,
+                        isSpeaking = readAloudMessageId == msg.id,
                         onPlayTts = {
-                            if (activeSpeakingMessageId == msg.id) {
-                                activeSpeakingMessageId = null
+                            if (readAloudMessageId == msg.id) {
+                                voiceOutput.stop()
+                                readAloudMessageId = null
                             } else {
-                                activeSpeakingMessageId = msg.id
-                                isTtsPaused = false
+                                readAloudMessageId = msg.id
+                                voiceOutput.speak(
+                                    text = msg.fullSpeech(),
+                                    onDone = { readAloudMessageId = null },
+                                    onError = {
+                                        readAloudMessageId = null
+                                        showMessage(CANNOT_SPEAK)
+                                    }
+                                )
                             }
                         },
                         onCopy = {
@@ -335,26 +373,48 @@ fun AskKnowraScreen(
         VoiceControls(
             selectedMode = uiState.selectedMode,
             onSelectMode = viewModel::selectMode,
+            showLastChat = isEmptyChat && uiState.lastConversationId != null,
+            onLastChat = viewModel::openLastConversation,
             showNewChat = !isEmptyChat,
             onNewChat = {
                 viewModel.startNewConversation()
                 textInput = ""
             },
-            isListening = voiceInput.isListening,
-            onMicClick = { if (voiceInput.isListening) voiceInput.stop() else startListening() },
+            voicePhase = voicePhase,
+            isMicEnabled = isVoiceOn || !uiState.isGenerating,
+            onMicClick = {
+                when (voicePhase) {
+                    VoicePhase.OFF, VoicePhase.SPEAKING -> viewModel.startListening()
+                    VoicePhase.LISTENING -> voiceInput.stop()
+                    VoicePhase.THINKING -> viewModel.endVoiceConversation()
+                }
+            },
+            onEndVoice = viewModel::endVoiceConversation,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
         )
 
         QuestionField(
             text = textInput,
             onTextChange = { textInput = it },
-            canSend = textInput.isNotBlank() && !uiState.isGenerating && !voiceInput.isListening,
+            canSend = textInput.isNotBlank() && !uiState.isGenerating && !isVoiceOn,
             onSend = {
                 viewModel.sendMessage(textInput)
                 textInput = ""
             },
             modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp)
         )
+    }
+}
+
+private const val CANNOT_SPEAK =
+    "This phone can't read answers aloud. Check Text-to-speech in your phone's settings."
+
+@Composable
+private fun KeepScreenOn(isOn: Boolean) {
+    val view = LocalView.current
+    DisposableEffect(isOn) {
+        view.keepScreenOn = isOn
+        onDispose { view.keepScreenOn = false }
     }
 }
 

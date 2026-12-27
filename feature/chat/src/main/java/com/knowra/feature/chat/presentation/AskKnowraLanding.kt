@@ -3,7 +3,6 @@ package com.knowra.feature.chat.presentation
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,11 +14,17 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.Navigation
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -40,12 +45,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.knowra.core.designsystem.components.KnowraMicButton
 import com.knowra.core.designsystem.components.VoiceWave
@@ -75,30 +76,32 @@ internal fun Greeting(text: String, modifier: Modifier = Modifier) {
     }
 }
 
+/** Shown during a spoken conversation, with what is being heard, asked or read below the wave. */
 @Composable
-internal fun ListeningPanel(level: Float, transcript: String, isFinishing: Boolean, modifier: Modifier = Modifier) {
+internal fun VoicePanel(phase: VoicePhase, level: Float, text: String, modifier: Modifier = Modifier) {
     Column(
-        modifier,
+        modifier.verticalScroll(rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
         VoiceWave(level, Modifier.fillMaxWidth().height(180.dp))
         Spacer(Modifier.height(20.dp))
         Text(
-            if (isFinishing) "One moment..." else "Listening...",
+            when (phase) {
+                VoicePhase.THINKING -> "Thinking..."
+                VoicePhase.SPEAKING -> "Speaking..."
+                else -> "Listening..."
+            },
             style = MaterialTheme.typography.titleLarge.copy(
                 brush = KnowraAccentTextBrush,
                 fontWeight = FontWeight.Medium
-            ),
-            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+            )
         )
         Text(
-            transcript,
+            text,
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
-            maxLines = 4,
-            overflow = TextOverflow.Ellipsis,
             modifier = Modifier
                 .padding(horizontal = 32.dp, vertical = 12.dp)
                 .heightIn(min = 48.dp)
@@ -106,21 +109,26 @@ internal fun ListeningPanel(level: Float, transcript: String, isFinishing: Boole
     }
 }
 
-/** The microphone, with the research mode on its left and "New chat" on its right. */
+/** The microphone, with the research mode on its left and "New chat" or "End" on its right. */
 @Composable
 internal fun VoiceControls(
     selectedMode: ResearchMode,
     onSelectMode: (ResearchMode) -> Unit,
     showNewChat: Boolean,
     onNewChat: () -> Unit,
-    isListening: Boolean,
+    showLastChat: Boolean,
+    onLastChat: () -> Unit,
+    voicePhase: VoicePhase,
+    isMicEnabled: Boolean,
     onMicClick: () -> Unit,
+    onEndVoice: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isVoiceOn = voicePhase != VoicePhase.OFF
     var isMenuOpen by remember { mutableStateOf(false) }
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-            if (!isListening) {
+            if (!isVoiceOn) {
                 ControlPill(onClick = { isMenuOpen = true }) {
                     Text(selectedMode.title, style = MaterialTheme.typography.labelMedium, maxLines = 1)
                     Icon(
@@ -148,13 +156,38 @@ internal fun VoiceControls(
                 }
             }
         }
-        KnowraMicButton(isListening = isListening, onClick = onMicClick)
+        KnowraMicButton(
+            icon = when (voicePhase) {
+                VoicePhase.LISTENING -> Icons.Default.ArrowUpward
+                VoicePhase.THINKING -> Icons.Default.Stop
+                else -> Icons.Default.Mic
+            },
+            description = when (voicePhase) {
+                VoicePhase.OFF -> "Talk to Knowra"
+                VoicePhase.LISTENING -> "Send what I said"
+                VoicePhase.THINKING -> "Stop"
+                VoicePhase.SPEAKING -> "Interrupt and talk"
+            },
+            isActive = isVoiceOn,
+            enabled = isMicEnabled,
+            onClick = onMicClick
+        )
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-            if (showNewChat && !isListening) {
+            if (isVoiceOn) {
+                ControlPill(onClick = onEndVoice) {
+                    Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("End", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                }
+            } else if (showNewChat) {
                 ControlPill(onClick = onNewChat) {
                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
                     Text("New chat", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                }
+            } else if (showLastChat) {
+                ControlPill(onClick = onLastChat) {
+                    Text("Last chat", style = MaterialTheme.typography.labelMedium, maxLines = 1)
                 }
             }
         }
