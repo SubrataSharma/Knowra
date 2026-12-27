@@ -143,7 +143,9 @@ fun AskKnowraScreen(
         }
     }
 
-    LaunchedEffect(messages.size, uiState.currentStreamingText) {
+    // The chat is hidden during a spoken conversation, so it moves to the newest answer when that ends.
+    LaunchedEffect(messages.size, uiState.currentStreamingText, isVoiceOn) {
+        if (isVoiceOn) return@LaunchedEffect
         if (messages.isNotEmpty() || uiState.currentStreamingText.isNotEmpty()) {
             listState.animateScrollToItem((messages.size + (if (uiState.isGenerating) 1 else 0)).coerceAtLeast(0))
         }

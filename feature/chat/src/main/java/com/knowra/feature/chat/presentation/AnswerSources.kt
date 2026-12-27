@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -19,6 +20,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -56,9 +62,20 @@ internal fun AnswerSources(citations: List<ResearchCitation>, modifier: Modifier
 }
 
 /** Google's own search suggestions. They must be shown unchanged with every answer that used Google Search. */
-@SuppressLint("ClickableViewAccessibility")
 @Composable
 internal fun SearchSuggestions(html: String, modifier: Modifier = Modifier) {
+    var attempt by remember(html) { mutableIntStateOf(0) }
+    if (attempt > MAX_RETRIES) return
+
+    // A new key replaces the web view, because a crashed one can't be used again.
+    key(attempt) { SuggestionsWebView(html, onCrash = { attempt++ }, modifier) }
+}
+
+private const val MAX_RETRIES = 1
+
+@SuppressLint("ClickableViewAccessibility")
+@Composable
+private fun SuggestionsWebView(html: String, onCrash: () -> Unit, modifier: Modifier) {
     AndroidView(
         modifier = modifier.fillMaxWidth().height(56.dp),
         factory = { context ->
@@ -73,6 +90,12 @@ internal fun SearchSuggestions(html: String, modifier: Modifier = Modifier) {
                 webViewClient = object : WebViewClient() {
                     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                         openLink(view.context, request.url)
+                        return true
+                    }
+
+                    // Android closes the whole app if this isn't handled.
+                    override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                        onCrash()
                         return true
                     }
                 }

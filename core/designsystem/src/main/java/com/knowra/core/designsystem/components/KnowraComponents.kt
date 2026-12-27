@@ -189,6 +189,7 @@ fun CitationChip(
                     text = "$citationIndex",
                     color = MaterialTheme.colorScheme.onPrimary,
                     fontSize = 10.sp,
+                    lineHeight = 16.sp,
                     fontWeight = FontWeight.Bold
                 )
             }
