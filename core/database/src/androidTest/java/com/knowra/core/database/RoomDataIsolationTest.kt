@@ -9,7 +9,10 @@ import com.knowra.core.database.dao.ConversationDao
 import com.knowra.core.database.dao.SavedResearchDao
 import com.knowra.core.database.entity.ChatMessageEntity
 import com.knowra.core.database.entity.ConversationEntity
+import com.knowra.core.database.entity.DevelopmentEntity
+import com.knowra.core.database.entity.DomainPackEntity
 import com.knowra.core.database.entity.SavedResearchEntity
+import com.knowra.core.database.entity.TopicEntity
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -153,6 +156,50 @@ class RoomDataIsolationTest {
 
         val remainingMessages = chatMessageDao.getMessagesForConversation("conv-cascade", userA).first()
         assertTrue(remainingMessages.isEmpty())
+    }
+
+    @Test
+    fun upsertingExistingConversation_keepsItsMessages() = runBlocking {
+        val conversation = ConversationEntity(
+            id = "conv-upsert",
+            userId = userA,
+            title = "Original",
+            createdAt = 1000L,
+            updatedAt = 1000L
+        )
+        conversationDao.upsertConversation(conversation)
+        chatMessageDao.upsertMessage(
+            ChatMessageEntity(
+                id = "msg-upsert",
+                conversationId = "conv-upsert",
+                userId = userA,
+                role = "USER",
+                content = "Not uploaded yet",
+                timestamp = 1000L
+            )
+        )
+
+        conversationDao.upsertConversation(conversation.copy(title = "Renamed"))
+        conversationDao.upsertConversations(listOf(conversation.copy(title = "Synced")))
+
+        assertEquals("Synced", conversationDao.getConversationByIdOnce("conv-upsert", userA)?.title)
+        assertEquals(1, chatMessageDao.getMessagesForConversation("conv-upsert", userA).first().size)
+    }
+
+    @Test
+    fun upsertingExistingPackAndTopic_keepsDevelopments() = runBlocking {
+        val dao = database.knowledgeBaseDao()
+        val pack = DomainPackEntity("pack", "Pack", "", "AI", isCurated = true)
+        val topic = TopicEntity("topic", "pack", "Topic", "")
+        dao.upsertDomainPacks(listOf(pack))
+        dao.upsertTopics(listOf(topic))
+        dao.upsertDevelopments(listOf(DevelopmentEntity("dev", "topic", "Dev", "", 1000L, "UNVERIFIED")))
+
+        dao.upsertDomainPacks(listOf(pack.copy(title = "Pack 2")))
+        dao.upsertTopics(listOf(topic.copy(name = "Topic 2")))
+
+        assertEquals("Topic 2", dao.getAllTopics().first().single().name)
+        assertEquals(1, dao.getDevelopmentsForTopic("topic").first().size)
     }
 
     @Test

@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Upsert
 import com.knowra.core.database.entity.DevelopmentEntity
 import com.knowra.core.database.entity.DomainPackEntity
 import com.knowra.core.database.entity.SourceEntity
@@ -31,10 +32,11 @@ interface KnowledgeBaseDao {
     @Query("SELECT * FROM kb_developments WHERE topicId IN (:topicIds) ORDER BY publishedAt DESC LIMIT :limit")
     fun getRecentDevelopmentsForTopics(topicIds: List<String>, limit: Int): Flow<List<DevelopmentEntity>>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    // Parents of cascading foreign keys must use @Upsert: REPLACE would delete their children.
+    @Upsert
     suspend fun upsertDomainPacks(packs: List<DomainPackEntity>)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertTopics(topics: List<TopicEntity>)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
