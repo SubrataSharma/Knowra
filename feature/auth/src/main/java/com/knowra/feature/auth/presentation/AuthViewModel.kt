@@ -3,6 +3,7 @@ package com.knowra.feature.auth.presentation
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.knowra.core.common.AppError
 import com.knowra.core.common.ErrorMapper
 import com.knowra.core.common.onFailure
 import com.knowra.core.common.onSuccess
@@ -146,7 +147,8 @@ class AuthViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         isLoading = false,
-                        generalError = ErrorMapper.toUserFriendlyMessage(error)
+                        // Closing the account chooser is a choice, not a problem to report.
+                        generalError = if (error is AppError.AuthError.SignInCancelled) null else ErrorMapper.toUserFriendlyMessage(error)
                     )
                 }
             }

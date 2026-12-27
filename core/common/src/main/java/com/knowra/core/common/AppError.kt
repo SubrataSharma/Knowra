@@ -16,6 +16,7 @@ sealed interface AppError {
         data class Unauthenticated(override val message: String = "User is not authenticated.") : AuthError
         data class RequiresRecentLogin(override val message: String = "Please re-authenticate with your password to complete this action.") : AuthError
         data class AccountLinkFailed(override val message: String = "Failed to link credential with existing account.") : AuthError
+        data class SignInCancelled(override val message: String = "Sign-in was cancelled.") : AuthError
         data class GenericAuthFailure(override val message: String) : AuthError
     }
 
