@@ -1,6 +1,8 @@
 package com.knowra.core.firebase.auth
 
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
 import android.util.Log
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
@@ -8,15 +10,16 @@ import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.GetCredentialProviderConfigurationException
 import androidx.credentials.exceptions.NoCredentialException
-import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.knowra.core.common.AppError
 import com.knowra.core.common.ErrorMapper
 import com.knowra.core.common.Result
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import java.security.MessageDigest
-import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -28,51 +31,39 @@ class GoogleSignInManager @Inject constructor(
     private val tag = "GoogleSignInManager"
     private val credentialManager = CredentialManager.create(context)
 
-    var webClientId: String = "873103657582-b5qt9urm4h55416sdc3t86c8o70kng6b.apps.googleusercontent.com"
-
     suspend fun signIn(activityContext: Context): Result<AuthUser> {
+        val webClientId = webClientId()
+        if (webClientId == null) {
+            Log.e(tag, "google-services.json has no web client ID. Turn on Google in Firebase and download it again.")
+            return Result.failure(AppError.AuthError.OperationNotAllowed(NOT_SET_UP))
+        }
+
         return try {
-            val rawNonce = UUID.randomUUID().toString()
-            val md = MessageDigest.getInstance("SHA-256")
-            val digest = md.digest(rawNonce.toByteArray())
-            val hashedNonce = digest.fold("") { str, it -> str + "%02x".format(it) }
-
-            val googleIdOption = GetGoogleIdOption.Builder()
-                .setFilterByAuthorizedAccounts(false)
-                .setServerClientId(webClientId)
-                .setAutoSelectEnabled(true)
-                .setNonce(hashedNonce)
-                .build()
-
+            // Made for a "Sign in with Google" button: it always shows the account chooser and can add an
+            // account. GetGoogleIdOption is for the automatic sheet, which Google hides after it's dismissed.
             val request = GetCredentialRequest.Builder()
-                .addCredentialOption(googleIdOption)
+                .addCredentialOption(GetSignInWithGoogleOption.Builder(webClientId).build())
                 .build()
+            val credential = credentialManager.getCredential(activityContext, request).credential
 
-            val result = credentialManager.getCredential(
-                context = activityContext,
-                request = request
-            )
-
-            val credential = result.credential
             if (credential is CustomCredential && credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
-                val googleIdTokenCredential = GoogleIdTokenCredential.createFrom(credential.data)
-                val idToken = googleIdTokenCredential.idToken
-                authRepository.signInWithGoogle(idToken)
+                authRepository.signInWithGoogle(GoogleIdTokenCredential.createFrom(credential.data).idToken)
             } else {
-                Result.failure(AppError.AuthError.GenericAuthFailure("Unexpected credential type returned from Credential Manager."))
+                Log.e(tag, "Unexpected credential type: ${credential.type}")
+                Result.failure(AppError.AuthError.GenericAuthFailure(TRY_AGAIN))
             }
-        } catch (e: GetCredentialCancellationException) {
-            Log.d(tag, "Google Sign-In was cancelled by the user.")
-            Result.failure(AppError.AuthError.GenericAuthFailure("Google Sign-In was cancelled."))
-        } catch (e: NoCredentialException) {
-            Log.w(tag, "No saved Google credentials found on device.")
-            Result.failure(AppError.AuthError.GenericAuthFailure("No Google accounts found on device."))
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: GetCredentialException) {
-            Log.e(tag, "Credential Manager error during Google Sign-In", e)
-            Result.failure(ErrorMapper.fromThrowable(e))
+            val error = googleSignInError(e)
+            if (error !is AppError.AuthError.SignInCancelled) Log.e(tag, "Google sign-in failed: ${e.type}", e)
+            if (error is AppError.AuthError.OperationNotAllowed) {
+                Log.e(tag, "Add this SHA-1 to ${context.packageName} in the Firebase project settings: ${signingSha1()}")
+            }
+            Result.failure(error, e)
         } catch (e: Exception) {
-            Log.e(tag, "Unexpected failure during Google Sign-In", e)
-            Result.failure(ErrorMapper.fromThrowable(e))
+            Log.e(tag, "Unexpected failure during Google sign-in", e)
+            Result.failure(ErrorMapper.fromThrowable(e), e)
         }
     }
 
@@ -80,5 +71,38 @@ class GoogleSignInManager @Inject constructor(
         runCatching {
             credentialManager.clearCredentialState(ClearCredentialStateRequest())
         }.onFailure { Log.w(tag, "Failed to clear credential manager state", it) }
+    }
+
+    /** The google-services plugin creates this text in the app from google-services.json, so the two always match. */
+    private fun webClientId(): String? {
+        val id = context.resources.getIdentifier("default_web_client_id", "string", context.packageName)
+        return if (id == 0) null else context.getString(id)
+    }
+
+    /** The fingerprint of the key that signed this build. Google sign-in works only if Firebase knows it. */
+    private fun signingSha1(): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return "run gradlew signingReport to see it"
+        return runCatching {
+            val info = context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+            val certificate = info.signingInfo!!.apkContentsSigners.first().toByteArray()
+            MessageDigest.getInstance("SHA-1").digest(certificate).joinToString(":") { "%02X".format(it) }
+        }.getOrDefault("unknown")
+    }
+}
+
+private const val NOT_SET_UP = "Google sign-in isn't set up for this version of the app."
+private const val TRY_AGAIN = "Couldn't sign in with Google. Please try again."
+
+/** Says what went wrong in plain words. Play services reports a missing SHA-1 as code 28444, or as cancelled with 16. */
+internal fun googleSignInError(e: GetCredentialException): AppError {
+    val message = e.message.orEmpty()
+    return when {
+        "[28444]" in message || "[16]" in message -> AppError.AuthError.OperationNotAllowed(NOT_SET_UP)
+        e is GetCredentialCancellationException -> AppError.AuthError.SignInCancelled()
+        e is NoCredentialException ->
+            AppError.AuthError.GenericAuthFailure("No Google account found. Add one in your phone's settings and try again.")
+        e is GetCredentialProviderConfigurationException ->
+            AppError.AuthError.GenericAuthFailure("Google sign-in needs Google Play services. Install or update it and try again.")
+        else -> AppError.AuthError.GenericAuthFailure(TRY_AGAIN)
     }
 }
