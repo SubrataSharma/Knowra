@@ -3,6 +3,7 @@ package com.knowra.core.firebase.firestore
 import android.content.Context
 import android.util.Log
 import com.google.firebase.FirebaseApp
+import com.google.firebase.firestore.CollectionReference
 import com.google.firebase.firestore.FirebaseFirestore
 import com.knowra.core.common.AppError
 import com.knowra.core.common.ErrorMapper
@@ -11,8 +12,10 @@ import com.knowra.core.database.dao.ChatMessageDao
 import com.knowra.core.database.dao.ConversationDao
 import com.knowra.core.database.dao.FollowedTopicDao
 import com.knowra.core.database.dao.SavedResearchDao
+import com.knowra.core.database.dao.UserMemoryDao
 import com.knowra.core.database.dao.UserNoteDao
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.tasks.await
@@ -38,6 +41,7 @@ class FirestoreUserRepository @Inject constructor(
     private val savedResearchDao: SavedResearchDao,
     private val userNoteDao: UserNoteDao,
     private val followedTopicDao: FollowedTopicDao,
+    private val userMemoryDao: UserMemoryDao,
     @ApplicationContext private val context: Context
 ) {
     private val tag = "FirestoreUserRepo"
@@ -98,40 +102,49 @@ class FirestoreUserRepository @Inject constructor(
         }
     }
 
+    /**
+     * Deletes everything stored for [userId], in Firestore first and then on this device, so that
+     * a failed remote delete can be retried. Must run while the user is still signed in: the
+     * security rules reject it afterwards.
+     */
     suspend fun deleteUserData(userId: String): Result<Unit> {
-        conversationDao.clearUserConversations(userId)
-        chatMessageDao.clearUserMessages(userId)
-        savedResearchDao.clearUserSavedResearch(userId)
-        userNoteDao.clearUserNotes(userId)
-        followedTopicDao.clearUserFollowedTopics(userId)
-
-        val db = firestore ?: return Result.success(Unit)
         return try {
-            val userDoc = db.collection("users").document(userId)
+            firestore?.let { db ->
+                val userDoc = db.collection("users").document(userId)
 
-            val conversations = userDoc.collection("conversations").get().await()
-            for (conv in conversations.documents) {
-                val messages = conv.reference.collection("messages").get().await()
-                for (msg in messages.documents) {
-                    msg.reference.delete().await()
+                for (conversation in userDoc.collection("conversations").get().await().documents) {
+                    deleteAll(conversation.reference.collection("messages"))
+                    conversation.reference.delete().await()
                 }
-                conv.reference.delete().await()
+                for (name in USER_COLLECTIONS) {
+                    deleteAll(userDoc.collection(name))
+                }
+                userDoc.delete().await()
             }
 
-            val savedResearch = userDoc.collection("savedResearch").get().await()
-            for (doc in savedResearch.documents) {
-                doc.reference.delete().await()
-            }
-
-            val notes = userDoc.collection("notes").get().await()
-            for (doc in notes.documents) {
-                doc.reference.delete().await()
-            }
-
-            userDoc.delete().await()
+            chatMessageDao.clearUserMessages(userId)
+            conversationDao.clearUserConversations(userId)
+            savedResearchDao.clearUserSavedResearch(userId)
+            userNoteDao.clearUserNotes(userId)
+            followedTopicDao.clearUserFollowedTopics(userId)
+            userMemoryDao.clearUserMemories(userId)
             Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            Result.failure(ErrorMapper.fromThrowable(e))
+            Log.e(tag, "Failed to delete user data", e)
+            Result.failure(ErrorMapper.fromThrowable(e), e)
         }
+    }
+
+    private suspend fun deleteAll(collection: CollectionReference) {
+        for (doc in collection.get().await().documents) {
+            doc.reference.delete().await()
+        }
+    }
+
+    private companion object {
+        /** Subcollections of users/{uid} in firestore.rules, other than conversations. */
+        val USER_COLLECTIONS = listOf("savedResearch", "notes", "followedTopics", "preferences")
     }
 }

@@ -100,7 +100,8 @@ class DeleteAccountUseCase @Inject constructor(
     private val googleSignInManager: GoogleSignInManager
 ) {
     suspend operator fun invoke(passwordForReauth: String? = null): Result<Unit> {
-        googleSignInManager.clearCredentialState()
-        return authRepository.deleteAccount(passwordForReauth)
+        val result = authRepository.deleteAccount(passwordForReauth)
+        if (result is Result.Success) googleSignInManager.clearCredentialState()
+        return result
     }
 }

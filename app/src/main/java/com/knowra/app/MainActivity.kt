@@ -1,6 +1,7 @@
 package com.knowra.app
 
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -75,7 +76,7 @@ class MainActivity : ComponentActivity() {
                             homeViewModel = androidx.hilt.navigation.compose.hiltViewModel(),
                             profileViewModel = androidx.hilt.navigation.compose.hiltViewModel(),
                             onSignOut = { authViewModel.signOut() },
-                            onDeleteAccount = { authViewModel.deleteAccount() }
+                            onDeleteAccount = { deleteAccount(authViewModel) }
                         )
                     }
                     is AuthState.Anonymous -> {
@@ -84,7 +85,7 @@ class MainActivity : ComponentActivity() {
                             homeViewModel = androidx.hilt.navigation.compose.hiltViewModel(),
                             profileViewModel = androidx.hilt.navigation.compose.hiltViewModel(),
                             onSignOut = { authViewModel.signOut() },
-                            onDeleteAccount = { authViewModel.deleteAccount() }
+                            onDeleteAccount = { deleteAccount(authViewModel) }
                         )
                     }
                     is AuthState.AuthenticationError -> {
@@ -93,6 +94,14 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private fun deleteAccount(authViewModel: AuthViewModel) {
+        Toast.makeText(this, "Deleting your account and data...", Toast.LENGTH_SHORT).show()
+        authViewModel.deleteAccount(
+            onSuccess = { Toast.makeText(applicationContext, "Account deleted", Toast.LENGTH_SHORT).show() },
+            onError = { message -> Toast.makeText(applicationContext, message, Toast.LENGTH_LONG).show() }
+        )
     }
 }
 

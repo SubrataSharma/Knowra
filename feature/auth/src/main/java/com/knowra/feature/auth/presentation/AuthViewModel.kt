@@ -173,20 +173,16 @@ class AuthViewModel @Inject constructor(
         }
     }
 
-    fun deleteAccount(onSuccess: () -> Unit = {}) {
+    fun deleteAccount(onSuccess: () -> Unit = {}, onError: (String) -> Unit = {}) {
+        if (_uiState.value.isLoading) return
+        _uiState.update { it.copy(isLoading = true) }
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true) }
             val result = deleteAccountUseCase()
+            _uiState.update { it.copy(isLoading = false) }
             result.onSuccess {
-                _uiState.update { it.copy(isLoading = false) }
                 onSuccess()
             }.onFailure { error, _ ->
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        generalError = ErrorMapper.toUserFriendlyMessage(error)
-                    )
-                }
+                onError(ErrorMapper.toUserFriendlyMessage(error))
             }
         }
     }
