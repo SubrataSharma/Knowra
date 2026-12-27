@@ -165,12 +165,12 @@ fun CitationChip(
     citationIndex: Int,
     publisher: String,
     modifier: Modifier = Modifier,
-    onClick: () -> Unit = {}
+    onClick: (() -> Unit)? = null
 ) {
     Surface(
         modifier = modifier
             .clip(RoundedCornerShape(8.dp))
-            .clickable { onClick() },
+            .clickable(enabled = onClick != null) { onClick?.invoke() },
         color = MaterialTheme.colorScheme.surfaceVariant,
         shape = RoundedCornerShape(8.dp)
     ) {

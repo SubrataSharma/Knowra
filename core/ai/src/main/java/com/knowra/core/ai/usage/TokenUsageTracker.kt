@@ -3,9 +3,7 @@ package com.knowra.core.ai.usage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
-import javax.inject.Inject
-import javax.inject.Singleton
+import java.time.LocalDate
 
 data class DailyUsageStats(
     val dailyTokenConsumption: Int = 0,
@@ -14,28 +12,45 @@ data class DailyUsageStats(
     val estimatedCostMicros: Long = 0L
 )
 
-@Singleton
-class TokenUsageTracker @Inject constructor() {
+/** Keeps the day's usage when the app closes. */
+interface UsageStore {
+    fun load(): Pair<LocalDate, DailyUsageStats>?
+    fun save(day: LocalDate, stats: DailyUsageStats)
+}
 
-    private val _usage = MutableStateFlow(DailyUsageStats())
+/** Counts this phone's AI usage per calendar day. */
+class TokenUsageTracker(
+    private val store: UsageStore? = null,
+    private val today: () -> LocalDate = LocalDate::now
+) {
+    private var day = today()
+    private val _usage = MutableStateFlow(store?.load()?.takeIf { it.first == day }?.second ?: DailyUsageStats())
     val usage: StateFlow<DailyUsageStats> = _usage.asStateFlow()
 
+    /** Call once per request, with its total. */
+    @Synchronized
     fun recordUsage(inputTokens: Int, outputTokens: Int, costMicros: Long = 0L) {
-        _usage.update { current ->
-            current.copy(
-                dailyTokenConsumption = current.dailyTokenConsumption + inputTokens + outputTokens,
-                totalRequestsToday = current.totalRequestsToday + 1,
-                estimatedCostMicros = current.estimatedCostMicros + costMicros
-            )
-        }
-    }
-
-    fun hasAvailableQuota(): Boolean {
+        startNewDayIfNeeded()
         val current = _usage.value
-        return current.dailyTokenConsumption < current.maxDailyTokens
+        _usage.value = current.copy(
+            dailyTokenConsumption = current.dailyTokenConsumption + inputTokens + outputTokens,
+            totalRequestsToday = current.totalRequestsToday + 1,
+            estimatedCostMicros = current.estimatedCostMicros + costMicros
+        )
+        store?.save(day, _usage.value)
     }
 
-    fun resetDaily() {
+    @Synchronized
+    fun hasAvailableQuota(): Boolean {
+        startNewDayIfNeeded()
+        return _usage.value.dailyTokenConsumption < _usage.value.maxDailyTokens
+    }
+
+    @Synchronized
+    fun startNewDayIfNeeded() {
+        val now = today()
+        if (now == day) return
+        day = now
         _usage.value = DailyUsageStats()
     }
 }

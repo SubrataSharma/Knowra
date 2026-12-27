@@ -1,6 +1,8 @@
 package com.knowra.feature.chat.data.repository
 
-import com.knowra.core.ai.parsing.AIResponseParser
+import com.knowra.core.ai.contract.EvidenceStatus
+import com.knowra.core.ai.contract.ResearchCitation
+import com.knowra.core.ai.contract.ResearchResponse
 import com.knowra.core.common.AppError
 import com.knowra.core.common.Result
 import com.knowra.core.database.dao.ChatMessageDao
@@ -17,6 +19,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -28,6 +31,9 @@ class ChatRepositoryImpl @Inject constructor(
 ) : ChatRepository {
 
     private val syncScope = CoroutineScope(Dispatchers.IO)
+
+    // Google's terms let the app save an answer's text but not its links, so those stay in memory only.
+    private val answersWithLinks = ConcurrentHashMap<String, ResearchResponse>()
 
     override fun observeConversations(userId: String): Flow<List<Conversation>> {
         // Trigger background sync when observing
@@ -121,7 +127,7 @@ class ChatRepositoryImpl @Inject constructor(
                 directAnswer = message.researchResponse?.directAnswer,
                 detailedExplanation = message.researchResponse?.detailedExplanation,
                 keyFindingsJson = message.researchResponse?.keyFindings?.joinToString("||"),
-                citationsJson = message.researchResponse?.citations?.joinToString("||") { "${it.index}:${it.sourceId}:${it.title}:${it.publisher}" },
+                citationsJson = message.researchResponse?.let { encodeSourceNames(it.citations) },
                 followUpsJson = message.researchResponse?.suggestedFollowUps?.joinToString("||"),
                 verificationStatus = message.researchResponse?.evidenceStatus?.name,
                 timestamp = message.timestamp,
@@ -129,6 +135,7 @@ class ChatRepositoryImpl @Inject constructor(
                 syncStatus = "PENDING",
                 messageStatus = message.status.name
             )
+            message.researchResponse?.let { answersWithLinks[message.id] = it }
             chatMessageDao.upsertMessage(entity)
             firestoreSyncManager?.let { sync ->
                 syncScope.launch { sync.syncMessages(message.conversationId, message.userId) }
@@ -151,12 +158,21 @@ class ChatRepositoryImpl @Inject constructor(
     )
 
     private fun ChatMessageEntity.toDomain(): Message {
-        val parsed = if (!directAnswer.isNullOrBlank()) {
-            AIResponseParser.parse(
-                "## Direct Answer\n$directAnswer\n\n## Detailed Explanation\n$detailedExplanation\n\n### Key Findings\n" +
-                        (keyFindingsJson?.split("||")?.joinToString("\n- ") { it } ?: "")
+        val savedAnswer = directAnswer?.takeIf { it.isNotBlank() }?.let { answer ->
+            val sources = decodeSourceNames(citationsJson)
+            ResearchResponse(
+                directAnswer = answer,
+                detailedExplanation = detailedExplanation.orEmpty(),
+                keyFindings = keyFindingsJson.toList(),
+                citations = sources.orEmpty(),
+                suggestedFollowUps = followUpsJson.toList(),
+                // Older answers were rated on sources the model wrote itself, so their rating means nothing.
+                evidenceStatus = verificationStatus
+                    ?.takeIf { sources != null }
+                    ?.let { runCatching { EvidenceStatus.valueOf(it) }.getOrNull() }
+                    ?: EvidenceStatus.UNVERIFIED
             )
-        } else null
+        }
 
         return Message(
             id = id,
@@ -164,9 +180,26 @@ class ChatRepositoryImpl @Inject constructor(
             userId = userId,
             role = role,
             content = content,
-            researchResponse = parsed,
+            researchResponse = answersWithLinks[id] ?: savedAnswer,
             timestamp = timestamp,
             status = runCatching { com.knowra.feature.chat.domain.model.MessageStatus.valueOf(messageStatus) }.getOrDefault(com.knowra.feature.chat.domain.model.MessageStatus.COMPLETED)
         )
+    }
+}
+
+private const val SEPARATOR = "||"
+private const val SEARCH_SOURCES = "search:"
+
+private fun String?.toList(): List<String> = this?.split(SEPARATOR)?.filter { it.isNotBlank() }.orEmpty()
+
+/** Saves the names of the sources, in order. The prefix tells them from the lists the model used to write itself. */
+internal fun encodeSourceNames(citations: List<ResearchCitation>): String =
+    SEARCH_SOURCES + citations.joinToString(SEPARATOR) { it.title.replace(SEPARATOR, " ") }
+
+/** Null if the sources didn't come from Google Search. */
+internal fun decodeSourceNames(saved: String?): List<ResearchCitation>? {
+    if (saved == null || !saved.startsWith(SEARCH_SOURCES)) return null
+    return saved.removePrefix(SEARCH_SOURCES).toList().mapIndexed { i, name ->
+        ResearchCitation(index = i + 1, sourceId = "web-${i + 1}", title = name, publisher = name)
     }
 }

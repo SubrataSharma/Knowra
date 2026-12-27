@@ -7,6 +7,8 @@ import com.knowra.core.ai.contract.ResearchResponse
 import java.util.UUID
 
 object AIResponseParser {
+    // The space matters: a line that starts with **bold** isn't a bullet.
+    private val BULLET = Regex("^[-*•]\\s+")
 
     fun parse(rawMarkdown: String): ResearchResponse {
         val trimmed = rawMarkdown.trim()
@@ -72,8 +74,8 @@ object AIResponseParser {
                     explanationBuilder.append(trimmedLine)
                 }
                 "KEY_FINDINGS" -> {
-                    if (trimmedLine.startsWith("-") || trimmedLine.startsWith("*")) {
-                        findings.add(trimmedLine.removePrefix("-").removePrefix("*").trim())
+                    if (BULLET.containsMatchIn(trimmedLine)) {
+                        findings.add(trimmedLine.replace(BULLET, ""))
                     } else if (trimmedLine.matches(Regex("^\\d+\\..*"))) {
                         findings.add(trimmedLine.replace(Regex("^\\d+\\.\\s*"), "").trim())
                     }
@@ -93,8 +95,8 @@ object AIResponseParser {
                                 publisher = pub
                             )
                         )
-                    } else if (trimmedLine.startsWith("-") || trimmedLine.startsWith("*")) {
-                        val text = trimmedLine.removePrefix("-").removePrefix("*").trim()
+                    } else if (BULLET.containsMatchIn(trimmedLine)) {
+                        val text = trimmedLine.replace(BULLET, "")
                         citations.add(
                             ResearchCitation(
                                 index = citations.size + 1,
@@ -106,44 +108,35 @@ object AIResponseParser {
                     }
                 }
                 "SUPPORTING" -> {
-                    if (trimmedLine.startsWith("-") || trimmedLine.startsWith("*") || trimmedLine.length > 10) {
+                    if (BULLET.containsMatchIn(trimmedLine) || trimmedLine.length > 10) {
                         supportingEvidence.add(
                             ResearchEvidence(
                                 id = UUID.randomUUID().toString(),
-                                excerpt = trimmedLine.removePrefix("-").removePrefix("*").trim(),
+                                excerpt = trimmedLine.replace(BULLET, ""),
                                 isConflicting = false
                             )
                         )
                     }
                 }
                 "CONFLICTING" -> {
-                    if (trimmedLine.startsWith("-") || trimmedLine.startsWith("*") || trimmedLine.length > 10) {
+                    if (BULLET.containsMatchIn(trimmedLine) || trimmedLine.length > 10) {
                         conflictingEvidence.add(
                             ResearchEvidence(
                                 id = UUID.randomUUID().toString(),
-                                excerpt = trimmedLine.removePrefix("-").removePrefix("*").trim(),
+                                excerpt = trimmedLine.replace(BULLET, ""),
                                 isConflicting = true
                             )
                         )
                     }
                 }
                 "FOLLOW_UPS" -> {
-                    if (trimmedLine.startsWith("-") || trimmedLine.startsWith("*")) {
-                        followUps.add(trimmedLine.removePrefix("-").removePrefix("*").trim())
+                    if (BULLET.containsMatchIn(trimmedLine)) {
+                        followUps.add(trimmedLine.replace(BULLET, ""))
                     } else if (trimmedLine.matches(Regex("^\\d+\\..*"))) {
                         followUps.add(trimmedLine.replace(Regex("^\\d+\\.\\s*"), "").trim())
                     }
                 }
             }
-        }
-
-        // Strict 5-Tier Evidence Determination
-        val calculatedStatus = when {
-            conflictingEvidence.isNotEmpty() -> EvidenceStatus.CONFLICTING
-            citations.isNotEmpty() && supportingEvidence.isNotEmpty() -> EvidenceStatus.SUPPORTED
-            citations.isNotEmpty() -> EvidenceStatus.PARTIALLY_SUPPORTED
-            directAnswer.isNotBlank() && citations.isEmpty() && supportingEvidence.isEmpty() -> EvidenceStatus.INSUFFICIENT_EVIDENCE
-            else -> EvidenceStatus.UNVERIFIED
         }
 
         return ResearchResponse(
@@ -154,7 +147,8 @@ object AIResponseParser {
             supportingEvidence = supportingEvidence,
             conflictingEvidence = conflictingEvidence,
             suggestedFollowUps = followUps,
-            evidenceStatus = calculatedStatus
+            // The text alone proves nothing. GroundedAnswer rates answers from what Google Search found.
+            evidenceStatus = EvidenceStatus.UNVERIFIED
         )
     }
 }

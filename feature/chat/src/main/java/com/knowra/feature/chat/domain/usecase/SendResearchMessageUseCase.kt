@@ -5,7 +5,8 @@ import com.knowra.core.ai.contract.AIHistoryMessage
 import com.knowra.core.ai.contract.AIRequest
 import com.knowra.core.ai.contract.LLMProvider
 import com.knowra.core.ai.contract.ModelTier
-import com.knowra.core.ai.parsing.AIResponseParser
+import com.knowra.core.ai.contract.TokenUsage
+import com.knowra.core.ai.parsing.GroundedAnswer
 import com.knowra.core.ai.prompt.PromptManager
 import com.knowra.core.ai.usage.TokenUsageTracker
 import com.knowra.core.common.AppError
@@ -14,11 +15,14 @@ import com.knowra.core.common.auth.AuthRepository
 import com.knowra.core.database.dao.UserMemoryDao
 import com.knowra.feature.chat.domain.model.Conversation
 import com.knowra.feature.chat.domain.model.Message
+import com.knowra.feature.chat.domain.model.MessageStatus
 import com.knowra.feature.chat.domain.repository.ChatRepository
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.withContext
 import java.util.UUID
 import javax.inject.Inject
 
@@ -26,7 +30,6 @@ sealed interface ResearchStreamEvent {
     data class UserMessageCreated(val userMessage: Message, val conversation: Conversation) : ResearchStreamEvent
     data class StreamingChunk(val accumulatedText: String) : ResearchStreamEvent
     data class Completed(val assistantMessage: Message) : ResearchStreamEvent
-    data class Interrupted(val assistantMessage: Message) : ResearchStreamEvent
     data class Failed(val error: AppError, val cause: Throwable? = null) : ResearchStreamEvent
 }
 
@@ -112,7 +115,8 @@ class SendResearchMessageUseCase @Inject constructor(
 
         val historyMessages = contextManager.compactHistory(
             // The new question is sent as the prompt, so it must not be in the history as well.
-            pastMessages.filter { it.id != userMessage.id }.map { AIHistoryMessage(role = it.role, content = it.content) }
+            pastMessages.filter { it.id != userMessage.id }
+                .map { AIHistoryMessage(role = it.role, content = GroundedAnswer.removeSourceNumbers(it.content)) }
         )
 
         // 4b. Long-Term Memory Injection
@@ -131,11 +135,13 @@ class SendResearchMessageUseCase @Inject constructor(
             prompt = trimmedPrompt,
             history = historyMessages,
             systemInstruction = fullSystemInstruction,
-            tier = tier
+            tier = tier,
+            enableSearchGrounding = true
         )
 
         // 5 & 6. AI Provider Selection & Streaming
         val textAccumulator = StringBuilder()
+        var usage: TokenUsage? = null
 
         try {
             llmProvider.generateContentStream(request).collect { chunk ->
@@ -144,20 +150,15 @@ class SendResearchMessageUseCase @Inject constructor(
                     emit(ResearchStreamEvent.StreamingChunk(textAccumulator.toString()))
                 }
 
-                // 10. Real token usage recording (never fabricated)
-                chunk.tokenUsage?.let { usage ->
-                    tokenUsageTracker.recordUsage(
-                        inputTokens = usage.promptTokens,
-                        outputTokens = usage.candidateTokens,
-                        costMicros = usage.estimatedCostMicros
-                    )
-                }
+                usage = chunk.tokenUsage ?: usage
 
-                // 7 & 8. Response parsing & strict evidence validation
+                // 7 & 8. Sources and the evidence rating come from Google Search, not from the text
                 if (chunk.isComplete) {
                     val rawOutput = textAccumulator.toString()
-                    if (rawOutput.isNotBlank()) {
-                        val parsed = AIResponseParser.parse(rawOutput)
+                    if (rawOutput.isBlank()) {
+                        emit(ResearchStreamEvent.Failed(AppError.AIError.InferenceFailed("Gemini sent an empty answer. Please try again.")))
+                    } else {
+                        val parsed = GroundedAnswer.build(rawOutput, chunk.grounding)
                         val assistantMessage = Message(
                             id = UUID.randomUUID().toString(),
                             conversationId = conversation.id,
@@ -178,24 +179,29 @@ class SendResearchMessageUseCase @Inject constructor(
             // Preserve CancellationException for coroutines structured concurrency
             val partialText = textAccumulator.toString()
             if (partialText.isNotBlank()) {
+                val parsed = GroundedAnswer.build(partialText, grounding = null)
                 val interrupted = Message(
                     id = UUID.randomUUID().toString(),
                     conversationId = conversation.id,
                     userId = userId,
                     role = "ASSISTANT",
-                    content = "$partialText\n\n[Research interrupted by user]",
-                    researchResponse = AIResponseParser.parse(partialText),
+                    content = parsed.directAnswer.ifBlank { partialText },
+                    researchResponse = parsed,
                     timestamp = System.currentTimeMillis(),
-                    status = com.knowra.feature.chat.domain.model.MessageStatus.INTERRUPTED
+                    status = MessageStatus.INTERRUPTED
                 )
-                chatRepository.saveMessage(interrupted)
-                emit(ResearchStreamEvent.Interrupted(interrupted))
+                // This coroutine is already cancelled, so an ordinary save would be cancelled too.
+                // The screen gets the message from the database.
+                withContext(NonCancellable) { chatRepository.saveMessage(interrupted) }
             }
             throw e
         } catch (e: Exception) {
             // 11. Error handling - propagate real error
             val appError = AppError.AIError.InferenceFailed(e.localizedMessage ?: "Inference error occurred.")
             emit(ResearchStreamEvent.Failed(appError, e))
+        } finally {
+            // Once per question, also when it was stopped or failed halfway.
+            usage?.let { tokenUsageTracker.recordUsage(it.promptTokens, it.candidateTokens, it.estimatedCostMicros) }
         }
     }
 }
