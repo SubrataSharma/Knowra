@@ -9,7 +9,7 @@ import org.junit.Test
 class AIResponseParserTest {
 
     @Test
-    fun parse_withoutSourcesOrEvidence_returnsInsufficientEvidence() {
+    fun parse_readsEverySection() {
         val markdown = """
             ## Direct Answer
             Test-time compute scaling systematically improves reasoning accuracy.
@@ -31,60 +31,30 @@ class AIResponseParserTest {
         assertTrue(response.detailedExplanation.contains("candidate paths"))
         assertEquals(2, response.keyFindings.size)
         assertEquals(1, response.suggestedFollowUps.size)
-        assertEquals(EvidenceStatus.INSUFFICIENT_EVIDENCE, response.evidenceStatus)
+        assertEquals(EvidenceStatus.UNVERIFIED, response.evidenceStatus)
     }
 
     @Test
-    fun parse_withCitationsOnly_isPartiallySupported() {
-        val markdown = """
+    fun parse_neverRatesAnAnswerFromItsOwnText() {
+        val response = AIResponseParser.parse(
+            """
             ## Direct Answer
-            Linear attention achieves sub-quadratic complexity.
-            
-            ### Sources
-            [1]: State Space Duality — ArXiv 2024
-        """.trimIndent()
+            Scaling laws hold.
 
-        val response = AIResponseParser.parse(markdown)
-        assertEquals(1, response.citations.size)
-        assertEquals(EvidenceStatus.PARTIALLY_SUPPORTED, response.evidenceStatus)
-    }
-
-    @Test
-    fun parse_withCitationsAndEvidence_isSupported() {
-        val markdown = """
-            ## Direct Answer
-            Empirical scaling laws hold across mathematical domains.
-            
             ### Sources
             [1]: Stanford AI Lab — MATH Scaling Benchmark 2024
-            
-            ### Supporting Evidence
-            - Peer-reviewed benchmark results show 15% gain on Olympiad problems.
-        """.trimIndent()
 
-        val response = AIResponseParser.parse(markdown)
-        assertEquals(1, response.citations.size)
-        assertEquals(1, response.supportingEvidence.size)
-        assertEquals(EvidenceStatus.SUPPORTED, response.evidenceStatus)
+            ### Supporting Evidence
+            - Benchmark results show a 15% gain.
+            """.trimIndent()
+        )
+        assertEquals(EvidenceStatus.UNVERIFIED, response.evidenceStatus)
     }
 
     @Test
-    fun parse_withConflictingEvidence_isConflicting() {
-        val markdown = """
-            ## Direct Answer
-            Transformers versus Recurrent SSM trade-offs.
-            
-            ### Sources
-            [1]: Benchmark Paper — 2024
-            
-            ### Conflicting Evidence
-            - Study A found SSMs drop associative recall on multi-needle retrieval tests.
-        """.trimIndent()
-
-        val response = AIResponseParser.parse(markdown)
-        assertEquals(1, response.citations.size)
-        assertEquals(1, response.conflictingEvidence.size)
-        assertEquals(EvidenceStatus.CONFLICTING, response.evidenceStatus)
+    fun parse_keepsBoldTextAtTheStartOfABullet() {
+        val response = AIResponseParser.parse("## Key Findings\n- **Speed**: faster\n* **Cost**: lower")
+        assertEquals(listOf("**Speed**: faster", "**Cost**: lower"), response.keyFindings)
     }
 
     @Test

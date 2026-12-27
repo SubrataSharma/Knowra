@@ -68,10 +68,10 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.knowra.core.designsystem.components.CitationChip
 import com.knowra.core.designsystem.components.EvidenceStatusBadge
 import com.knowra.core.designsystem.theme.KnowraAccentBrush
 import com.knowra.feature.chat.domain.model.Message
+import com.knowra.feature.chat.domain.model.MessageStatus
 import java.util.Calendar
 import java.util.Date
 
@@ -143,7 +143,9 @@ fun AskKnowraScreen(
         }
     }
 
-    LaunchedEffect(messages.size, uiState.currentStreamingText) {
+    // The chat is hidden during a spoken conversation, so it moves to the newest answer when that ends.
+    LaunchedEffect(messages.size, uiState.currentStreamingText, isVoiceOn) {
+        if (isVoiceOn) return@LaunchedEffect
         if (messages.isNotEmpty() || uiState.currentStreamingText.isNotEmpty()) {
             listState.animateScrollToItem((messages.size + (if (uiState.isGenerating) 1 else 0)).coerceAtLeast(0))
         }
@@ -243,6 +245,7 @@ fun AskKnowraScreen(
                     VoicePhase.SPEAKING -> uiState.spokenAnswer
                     else -> messages.lastOrNull { it.role == "USER" }?.content.orEmpty()
                 },
+                suggestionsHtml = uiState.spokenAnswerSuggestionsHtml.takeIf { voicePhase == VoicePhase.SPEAKING },
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
@@ -360,7 +363,7 @@ fun AskKnowraScreen(
                             Spacer(modifier = Modifier.height(10.dp))
 
                             Text(
-                                text = uiState.currentStreamingText.ifBlank { "Connecting to Gemini model..." },
+                                text = answerText(uiState.currentStreamingText.ifBlank { "Searching and thinking..." }),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -527,7 +530,7 @@ private fun AssistantResearchCard(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = research.directAnswer,
+                        text = answerText(research.directAnswer),
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurface
@@ -544,7 +547,7 @@ private fun AssistantResearchCard(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = research.detailedExplanation,
+                    text = answerText(research.detailedExplanation),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -569,7 +572,7 @@ private fun AssistantResearchCard(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = finding,
+                            text = answerText(finding),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -578,24 +581,17 @@ private fun AssistantResearchCard(
             }
 
             if (research.citations.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(14.dp))
+                AnswerSources(research.citations, Modifier.padding(top = 14.dp))
+            }
+            research.searchSuggestionsHtml?.let { SearchSuggestions(it, Modifier.padding(top = 10.dp)) }
+
+            if (message.status == MessageStatus.INTERRUPTED) {
                 Text(
-                    text = "Sources & Provenance",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold
+                    text = "You stopped this answer before it was finished.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 10.dp)
                 )
-                Spacer(modifier = Modifier.height(6.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    research.citations.forEach { citation ->
-                        CitationChip(
-                            citationIndex = citation.index,
-                            publisher = citation.publisher
-                        )
-                    }
-                }
             }
 
             if (research.suggestedFollowUps.isNotEmpty()) {

@@ -78,7 +78,13 @@ internal fun Greeting(text: String, modifier: Modifier = Modifier) {
 
 /** Shown during a spoken conversation, with what is being heard, asked or read below the wave. */
 @Composable
-internal fun VoicePanel(phase: VoicePhase, level: Float, text: String, modifier: Modifier = Modifier) {
+internal fun VoicePanel(
+    phase: VoicePhase,
+    level: Float,
+    text: String,
+    suggestionsHtml: String?,
+    modifier: Modifier = Modifier
+) {
     Column(
         modifier.verticalScroll(rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -106,6 +112,7 @@ internal fun VoicePanel(phase: VoicePhase, level: Float, text: String, modifier:
                 .padding(horizontal = 32.dp, vertical = 12.dp)
                 .heightIn(min = 48.dp)
         )
+        suggestionsHtml?.let { SearchSuggestions(it, Modifier.padding(horizontal = 16.dp)) }
     }
 }
 

@@ -12,6 +12,7 @@ import com.google.firebase.ai.type.GenerationConfig
 import com.google.firebase.ai.type.GenerativeBackend
 import com.google.firebase.ai.type.PublicPreviewAPI
 import com.google.firebase.ai.type.Tool
+import com.google.firebase.ai.type.UsageMetadata
 import com.google.firebase.ai.type.content
 import com.knowra.core.ai.contract.AIRequest
 import com.knowra.core.ai.contract.AIResponseChunk
@@ -98,39 +99,26 @@ class FirebaseGeminiProvider @Inject constructor(
         val contents = buildPromptContents(request)
         val generativeModel = createGenerativeModel(modelName, request)
 
-        var accumulatedPromptTokens = 0
-        var accumulatedCandidateTokens = 0
+        var usage: TokenUsage? = null
+        val grounding = GroundingCollector()
 
-        val stream = generativeModel.generateContentStream(contents)
-        stream.collect { chunk ->
-            val chunkText = chunk.text ?: ""
-            val usage = chunk.usageMetadata?.let { meta ->
-                accumulatedPromptTokens = meta.promptTokenCount ?: accumulatedPromptTokens
-                accumulatedCandidateTokens = meta.candidatesTokenCount ?: accumulatedCandidateTokens
-                TokenUsage(
-                    promptTokens = accumulatedPromptTokens,
-                    candidateTokens = accumulatedCandidateTokens,
-                    totalTokens = meta.totalTokenCount ?: (accumulatedPromptTokens + accumulatedCandidateTokens),
-                    estimatedCostMicros = calculateCostMicros(modelName, accumulatedPromptTokens, accumulatedCandidateTokens)
-                )
-            }
-
-            if (chunkText.isNotEmpty() || usage != null) {
-                emit(AIResponseChunk(text = chunkText, isComplete = false, tokenUsage = usage))
-            }
+        generativeModel.generateContentStream(contents).collect { chunk ->
+            chunk.usageMetadata?.let { usage = it.toTokenUsage(modelName) }
+            chunk.candidates.firstOrNull()?.groundingMetadata?.let(grounding::add)
+            emit(AIResponseChunk(text = chunk.text.orEmpty(), tokenUsage = usage))
         }
 
-        emit(
-            AIResponseChunk(
-                text = "",
-                isComplete = true,
-                tokenUsage = TokenUsage(
-                    promptTokens = accumulatedPromptTokens,
-                    candidateTokens = accumulatedCandidateTokens,
-                    totalTokens = accumulatedPromptTokens + accumulatedCandidateTokens,
-                    estimatedCostMicros = calculateCostMicros(modelName, accumulatedPromptTokens, accumulatedCandidateTokens)
-                )
-            )
+        emit(AIResponseChunk(text = "", isComplete = true, tokenUsage = usage, grounding = grounding.result()))
+    }
+
+    /** Thinking and search results are billed too, so they count as well. */
+    private fun UsageMetadata.toTokenUsage(modelName: String): TokenUsage {
+        val input = promptTokenCount + toolUsePromptTokenCount
+        val output = (candidatesTokenCount ?: 0) + thoughtsTokenCount
+        return TokenUsage(
+            promptTokens = input,
+            candidateTokens = output,
+            estimatedCostMicros = calculateCostMicros(modelName, input, output)
         )
     }
 
@@ -197,14 +185,14 @@ class FirebaseGeminiProvider @Inject constructor(
             useLimitedUseAppCheckTokens = false
         )
 
-        // Enable Google Search Grounding when explicitly requested
         val toolsList = if (request.enableSearchGrounding) {
             listOf(Tool.googleSearch())
         } else {
             emptyList()
         }
 
-        val maxTokens = if (request.tier == ModelTier.COMPLEX_RESEARCH) 4096 else 2048
+        // Leaves room for thinking, which counts towards the limit.
+        val maxTokens = if (request.tier == ModelTier.COMPLEX_RESEARCH) 8192 else 4096
         val config = com.google.firebase.ai.type.generationConfig {
             maxOutputTokens = maxTokens
         }

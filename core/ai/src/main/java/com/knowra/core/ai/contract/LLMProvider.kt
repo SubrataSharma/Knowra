@@ -20,7 +20,10 @@ data class TokenUsage(
 data class AIResponseChunk(
     val text: String,
     val isComplete: Boolean = false,
-    val tokenUsage: TokenUsage? = null
+    /** Counts everything used so far, so the last one received is the total. */
+    val tokenUsage: TokenUsage? = null,
+    /** What Google Search found. Sent with the last chunk, and null if the model didn't search. */
+    val grounding: SearchGrounding? = null
 )
 
 data class AIHistoryMessage(

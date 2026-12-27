@@ -13,7 +13,9 @@ data class ResearchCitation(
     val index: Int,
     val sourceId: String,
     val title: String,
-    val publisher: String
+    val publisher: String,
+    /** Only known right after the answer: links aren't saved with the chat. */
+    val url: String? = null
 )
 
 data class ResearchEvidence(
@@ -31,5 +33,6 @@ data class ResearchResponse(
     val supportingEvidence: List<ResearchEvidence> = emptyList(),
     val conflictingEvidence: List<ResearchEvidence> = emptyList(),
     val suggestedFollowUps: List<String> = emptyList(),
-    val evidenceStatus: EvidenceStatus = EvidenceStatus.UNVERIFIED
+    val evidenceStatus: EvidenceStatus = EvidenceStatus.UNVERIFIED,
+    val searchSuggestionsHtml: String? = null
 )

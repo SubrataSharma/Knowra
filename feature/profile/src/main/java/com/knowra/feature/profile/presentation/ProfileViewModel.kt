@@ -13,4 +13,8 @@ class ProfileViewModel @Inject constructor(
 ) : ViewModel() {
 
     val usageStats: StateFlow<DailyUsageStats> = tokenUsageTracker.usage
+
+    init {
+        tokenUsageTracker.startNewDayIfNeeded()
+    }
 }

@@ -2,9 +2,13 @@ package com.knowra.feature.chat
 
 import com.knowra.core.ai.contract.AIRequest
 import com.knowra.core.ai.contract.AIResponseChunk
+import com.knowra.core.ai.contract.EvidenceStatus
+import com.knowra.core.ai.contract.GroundedClaim
 import com.knowra.core.ai.contract.LLMProvider
 import com.knowra.core.ai.contract.ProviderStatus
+import com.knowra.core.ai.contract.SearchGrounding
 import com.knowra.core.ai.contract.TokenUsage
+import com.knowra.core.ai.contract.WebSource
 import com.knowra.core.ai.usage.TokenUsageTracker
 import com.knowra.core.common.Result
 import com.knowra.core.database.dao.ChatMessageDao
@@ -15,6 +19,8 @@ import com.knowra.core.common.auth.AuthRepository
 import com.knowra.core.common.auth.AuthState
 import com.knowra.core.common.auth.AuthUser
 import com.knowra.feature.chat.data.repository.ChatRepositoryImpl
+import com.knowra.feature.chat.data.repository.decodeSourceNames
+import com.knowra.feature.chat.domain.model.MessageStatus
 import com.knowra.feature.chat.domain.usecase.DeleteConversationUseCase
 import com.knowra.feature.chat.domain.usecase.ObserveConversationsUseCase
 import com.knowra.feature.chat.domain.usecase.ObserveMessagesUseCase
@@ -23,9 +29,11 @@ import com.knowra.feature.chat.presentation.AskKnowraViewModel
 import com.knowra.feature.chat.presentation.VoicePhase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -37,6 +45,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -171,6 +180,54 @@ class AskKnowraViewModelTest {
         viewModel.openLastConversation()
         advanceUntilIdle()
         assertEquals("Explain sparse attention", viewModel.messages.value.first().content)
+    }
+
+    @Test
+    fun answer_usesGoogleSearch_andCountsItsTokensOnce() = runTest {
+        viewModel.sendMessage("Explain sparse attention")
+        advanceUntilIdle()
+
+        assertTrue(fakeLlmProvider.lastRequest!!.enableSearchGrounding)
+        assertEquals(70, tokenUsageTracker.usage.value.dailyTokenConsumption)
+        assertEquals(1, tokenUsageTracker.usage.value.totalRequestsToday)
+    }
+
+    @Test
+    fun reopenedChat_keepsTheRatingAndSourceNames_withoutLinks() = runTest {
+        viewModel.sendMessage("Explain sparse attention")
+        advanceUntilIdle()
+        val shown = viewModel.messages.value.last()
+        assertEquals("https://example.com/1", shown.researchResponse!!.citations.first().url)
+
+        // A new repository is what the app has after a restart.
+        val reopened = ChatRepositoryImpl(fakeConversationDao, fakeChatMessageDao)
+            .observeMessages(shown.conversationId, shown.userId).first().last().researchResponse!!
+        assertEquals(shown.researchResponse!!.evidenceStatus, reopened.evidenceStatus)
+        assertEquals(EvidenceStatus.SUPPORTED, reopened.evidenceStatus)
+        assertEquals(listOf("nature.com", "arxiv.org"), reopened.citations.map { it.title })
+        assertTrue(reopened.citations.all { it.url == null })
+        assertEquals(shown.researchResponse!!.keyFindings, reopened.keyFindings)
+    }
+
+    @Test
+    fun stoppedAnswer_isSaved_andItsTokensCount() = runTest {
+        fakeLlmProvider.stopsHalfway = true
+        viewModel.sendMessage("Explain sparse attention")
+        advanceUntilIdle()
+        viewModel.cancelGeneration()
+        advanceUntilIdle()
+
+        val saved = viewModel.messages.value.last()
+        assertEquals("ASSISTANT", saved.role)
+        assertEquals(MessageStatus.INTERRUPTED, saved.status)
+        assertTrue(saved.content.startsWith("Sparse attention models"))
+        assertEquals(30, tokenUsageTracker.usage.value.dailyTokenConsumption)
+    }
+
+    @Test
+    fun answersRatedBeforeGoogleSearch_areUnverified() {
+        assertNull(decodeSourceNames("1:src-1:Made-up Paper:Journal"))
+        assertNull(decodeSourceNames(null))
     }
 
     @Test
@@ -370,6 +427,7 @@ class FakeLLMProvider : LLMProvider {
     override val providerName: String = "Fake LLM Provider for Testing"
 
     var lastRequest: AIRequest? = null
+    var stopsHalfway = false
 
     var responseText: String = """
         ## Direct Answer
@@ -390,12 +448,24 @@ class FakeLLMProvider : LLMProvider {
 
     override fun generateContentStream(request: AIRequest): Flow<AIResponseChunk> = flow {
         lastRequest = request
-        emit(AIResponseChunk(text = "Sparse attention models reduce complexity.", isComplete = false))
+        emit(AIResponseChunk(text = responseText, tokenUsage = TokenUsage(promptTokens = 20, candidateTokens = 10)))
+        if (stopsHalfway) awaitCancellation()
         emit(
             AIResponseChunk(
-                text = responseText,
+                text = "",
                 isComplete = true,
-                tokenUsage = TokenUsage(promptTokens = 20, candidateTokens = 50, totalTokens = 70)
+                tokenUsage = TokenUsage(promptTokens = 20, candidateTokens = 50),
+                grounding = SearchGrounding(
+                    listOf(
+                        GroundedClaim(
+                            "Sparse attention models reduce complexity from O(N^2) to O(N sqrt(N)).",
+                            listOf(
+                                WebSource("nature.com", "https://example.com/1"),
+                                WebSource("arxiv.org", "https://example.com/2")
+                            )
+                        )
+                    )
+                )
             )
         )
     }

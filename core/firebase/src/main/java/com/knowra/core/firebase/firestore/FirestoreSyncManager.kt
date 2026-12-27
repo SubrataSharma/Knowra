@@ -147,7 +147,8 @@ class FirestoreSyncManager @Inject constructor(
                     "citationsJson" to (msg.citationsJson ?: ""),
                     "followUpsJson" to (msg.followUpsJson ?: ""),
                     "verificationStatus" to (msg.verificationStatus ?: ""),
-                    "timestamp" to msg.timestamp
+                    "timestamp" to msg.timestamp,
+                    "messageStatus" to msg.messageStatus
                 )
                 messagesCollection.document(msg.id).set(data, SetOptions.merge()).await()
                 chatMessageDao.markSynced(msg.id, userId)
@@ -181,7 +182,8 @@ class FirestoreSyncManager @Inject constructor(
                     verificationStatus = verificationStatus,
                     timestamp = timestamp,
                     isSynced = true,
-                    syncStatus = "SYNCED"
+                    syncStatus = "SYNCED",
+                    messageStatus = doc.getString("messageStatus") ?: "COMPLETED"
                 )
             }
 

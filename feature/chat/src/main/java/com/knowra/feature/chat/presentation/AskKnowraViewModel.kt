@@ -41,7 +41,8 @@ data class ChatScreenUiState(
     val errorMessage: String? = null,
     val lastConversationId: String? = null,
     val voicePhase: VoicePhase = VoicePhase.OFF,
-    val spokenAnswer: String = ""
+    val spokenAnswer: String = "",
+    val spokenAnswerSuggestionsHtml: String? = null
 )
 
 @HiltViewModel
@@ -192,18 +193,9 @@ class AskKnowraViewModel @Inject constructor(
                                     isGenerating = false,
                                     currentStreamingText = "",
                                     voicePhase = if (isVoice) VoicePhase.SPEAKING else it.voicePhase,
-                                    spokenAnswer = if (isVoice) event.assistantMessage.spokenAnswer() else it.spokenAnswer
-                                )
-                            }
-                        }
-                        is ResearchStreamEvent.Interrupted -> {
-                            _messages.update { current ->
-                                if (current.none { it.id == event.assistantMessage.id }) current + event.assistantMessage else current
-                            }
-                            _uiState.update {
-                                it.copy(
-                                    isGenerating = false,
-                                    currentStreamingText = ""
+                                    spokenAnswer = if (isVoice) event.assistantMessage.spokenAnswer() else it.spokenAnswer,
+                                    spokenAnswerSuggestionsHtml =
+                                        if (isVoice) event.assistantMessage.researchResponse?.searchSuggestionsHtml else null
                                 )
                             }
                         }
