@@ -93,11 +93,17 @@ class GoogleSignInManager @Inject constructor(
 private const val NOT_SET_UP = "Google sign-in isn't set up for this version of the app."
 private const val TRY_AGAIN = "Couldn't sign in with Google. Please try again."
 
-/** Says what went wrong in plain words. Play services reports a missing SHA-1 as code 28444, or as cancelled with 16. */
+/**
+ * What Play services says when Firebase doesn't know the app's signing key. The exception's type can't be used,
+ * because the same problem arrives as "no credential", "cancelled" or "unknown".
+ */
+private val SETUP_ERROR = Regex("""\[28444]|\[16]|\b10: """)
+
+/** Says what went wrong in plain words. */
 internal fun googleSignInError(e: GetCredentialException): AppError {
     val message = e.message.orEmpty()
     return when {
-        "[28444]" in message || "[16]" in message -> AppError.AuthError.OperationNotAllowed(NOT_SET_UP)
+        SETUP_ERROR.containsMatchIn(message) -> AppError.AuthError.OperationNotAllowed(NOT_SET_UP)
         e is GetCredentialCancellationException -> AppError.AuthError.SignInCancelled()
         e is NoCredentialException ->
             AppError.AuthError.GenericAuthFailure("No Google account found. Add one in your phone's settings and try again.")

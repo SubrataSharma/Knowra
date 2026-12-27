@@ -19,7 +19,10 @@ class GoogleSignInErrorTest {
     fun anUnregisteredSigningKey_isReportedAsNotSetUp() {
         val errors = listOf(
             GetCredentialUnknownException("[28444] Developer console is not set up correctly."),
-            GetCredentialCancellationException("[16] Account reauth failed.")
+            GetCredentialCancellationException("[16] Account reauth failed."),
+            NoCredentialException(
+                "During get sign-in intent, failure response from one tap: 10: Caller not whitelisted to call this API."
+            )
         )
         errors.forEach { assertTrue(googleSignInError(it) is AppError.AuthError.OperationNotAllowed) }
     }
