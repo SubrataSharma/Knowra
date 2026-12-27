@@ -1,0 +1,12 @@
+{
+  "name": "knowra-firebase-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "firebase emulators:exec --config ../firebase.json --project demo-knowra --only auth,firestore \"node --test\""
+  },
+  "devDependencies": {
+    "firebase": "^13.5.1",
+    "firebase-tools": "^14.27.0"
+  }
+}
