@@ -1,5 +1,6 @@
 package com.knowra.feature.chat.presentation
 
+import com.knowra.core.common.AppError
 import com.knowra.core.common.model.VoiceLanguage
 import com.knowra.core.common.model.spokenList
 
@@ -27,6 +28,7 @@ internal interface SpokenReplies {
     val reminderOn: String
     val reminderOff: String
 
+    fun noAnswer(error: AppError): String
     fun savedAnswers(titles: List<String>): String
     fun lastChat(title: String): String
     fun topics(names: List<String>): String
@@ -82,6 +84,13 @@ private object EnglishReplies : SpokenReplies {
 
     private const val HOW_TO_HEAR_IT = "To hear the newest one, say: read my saved answer."
 
+    override fun noAnswer(error: AppError) = when (error) {
+        is AppError.AIError.RateLimited -> "The AI models are at their limit right now. Please try again in a few minutes."
+        is AppError.AIError.QuotaExceeded -> "Today's limit for questions is reached. It starts again tomorrow."
+        is AppError.NetworkError.NoConnection -> "There's no internet connection."
+        else -> "I couldn't get an answer. Please try again."
+    }
+
     override fun savedAnswers(titles: List<String>) =
         if (titles.size == 1) "You have one saved answer: ${sentence(titles.first())} $HOW_TO_HEAR_IT"
         else "You have ${titles.size} saved answers. The newest are: " +
@@ -136,6 +145,13 @@ private object BengaliReplies : SpokenReplies {
 
     private const val HOW_TO_HEAR_IT = "সবচেয়ে নতুনটা শুনতে বলুন: আমার সেভ করা উত্তর শোনাও।"
 
+    override fun noAnswer(error: AppError) = when (error) {
+        is AppError.AIError.RateLimited -> "এআই মডেলগুলো এখন সীমায় পৌঁছে গেছে। কয়েক মিনিট পরে আবার চেষ্টা করুন।"
+        is AppError.AIError.QuotaExceeded -> "আজকের প্রশ্নের সীমা শেষ। আগামীকাল আবার শুরু হবে।"
+        is AppError.NetworkError.NoConnection -> "ইন্টারনেট সংযোগ নেই।"
+        else -> "উত্তর পাওয়া যায়নি। আবার চেষ্টা করুন।"
+    }
+
     override fun savedAnswers(titles: List<String>) = "আপনার সেভ করা উত্তর ${titles.size}টি। সবচেয়ে নতুন: " +
         titles.take(MAX_TITLES).joinToString(" ") { sentence(it, "।") } + " $HOW_TO_HEAR_IT"
 
@@ -186,6 +202,13 @@ private object HindiReplies : SpokenReplies {
     override val reminderOff = "ठीक है, अब ब्रीफिंग की याद नहीं दिलाई जाएगी।"
 
     private const val HOW_TO_HEAR_IT = "सबसे नया सुनने के लिए कहें: मेरा सेव किया जवाब सुनाओ।"
+
+    override fun noAnswer(error: AppError) = when (error) {
+        is AppError.AIError.RateLimited -> "एआई मॉडल अभी अपनी सीमा पर हैं। कुछ मिनट बाद फिर कोशिश करें।"
+        is AppError.AIError.QuotaExceeded -> "आज के सवालों की सीमा पूरी हो गई है। कल फिर शुरू होगी।"
+        is AppError.NetworkError.NoConnection -> "इंटरनेट कनेक्शन नहीं है।"
+        else -> "जवाब नहीं मिल पाया। फिर कोशिश करें।"
+    }
 
     override fun savedAnswers(titles: List<String>) = "आपके सेव किए जवाब: ${titles.size}। सबसे नए: " +
         titles.take(MAX_TITLES).joinToString(" ") { sentence(it, "।") } + " $HOW_TO_HEAR_IT"

@@ -1,5 +1,6 @@
 package com.knowra.feature.chat
 
+import com.knowra.core.ai.contract.AIException
 import com.knowra.core.ai.contract.AIRequest
 import com.knowra.core.ai.contract.AIResponseChunk
 import com.knowra.core.ai.contract.EvidenceStatus
@@ -10,6 +11,7 @@ import com.knowra.core.ai.contract.SearchGrounding
 import com.knowra.core.ai.contract.TokenUsage
 import com.knowra.core.ai.contract.WebSource
 import com.knowra.core.ai.usage.TokenUsageTracker
+import com.knowra.core.common.AppError
 import com.knowra.core.common.Result
 import com.knowra.core.database.dao.ChatMessageDao
 import com.knowra.core.database.dao.ConversationDao
@@ -170,13 +172,14 @@ class AskKnowraViewModelTest {
     }
 
     @Test
-    fun voiceConversation_endsWhenNoAnswerComes() = runTest {
+    fun voiceConversation_saysWhyNoAnswerComes() = runTest {
         viewModel.tokenUsageTracker.recordUsage(300_000, 300_000)
         viewModel.startListening()
         viewModel.onHeard("Another question")
         advanceUntilIdle()
 
-        assertEquals(VoicePhase.OFF, viewModel.uiState.value.voicePhase)
+        assertEquals(VoicePhase.SPEAKING, viewModel.uiState.value.voicePhase)
+        assertEquals("Today's limit for questions is reached. It starts again tomorrow.", viewModel.uiState.value.spokenAnswer)
         assertNotNull(viewModel.uiState.value.errorMessage)
     }
 
@@ -268,7 +271,7 @@ class AskKnowraViewModelTest {
 
         val uiState = viewModel.uiState.value
         assertNotNull(uiState.errorMessage)
-        assertTrue(uiState.errorMessage?.contains("quota") == true)
+        assertTrue(uiState.errorMessage?.contains("daily limit") == true)
     }
 
     /** Says [words] and returns the reply. The conversation has to be listening or speaking. */
@@ -407,6 +410,23 @@ class AskKnowraViewModelTest {
     }
 
     private fun nfc(text: String) = java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFC)
+
+    @Test
+    fun reachingALimit_isSaidOutLoud_andTheConversationGoesOn() = runTest {
+        advanceUntilIdle()
+        fakeLlmProvider.error = AppError.AIError.RateLimited(message = "Try again in about 2 minutes.")
+        assertTrue(say("why is the sky blue").startsWith("The AI models are at their limit"))
+        assertEquals("Try again in about 2 minutes.", viewModel.uiState.value.errorMessage)
+        viewModel.onAnswerSpoken()
+        assertEquals(VoicePhase.LISTENING, viewModel.uiState.value.voicePhase)
+    }
+
+    @Test
+    fun anAnswerFromMemory_saysSo() = runTest {
+        advanceUntilIdle()
+        fakeLlmProvider.isFromMemory = true
+        assertTrue(say("why is the sky blue").startsWith("I can't search the web right now"))
+    }
 
     @Test
     fun topics_canBeFollowedAndUnfollowedByVoice() = runTest {
@@ -729,6 +749,8 @@ class FakeLLMProvider : LLMProvider {
             requestCount++
         }
     var stopsHalfway = false
+    var error: AppError? = null
+    var isFromMemory = false
 
     var responseText: String = """
         ## Direct Answer
@@ -749,6 +771,7 @@ class FakeLLMProvider : LLMProvider {
 
     override fun generateContentStream(request: AIRequest): Flow<AIResponseChunk> = flow {
         lastRequest = request
+        error?.let { throw AIException(it) }
         emit(AIResponseChunk(text = responseText, tokenUsage = TokenUsage(promptTokens = 20, candidateTokens = 10)))
         if (stopsHalfway) awaitCancellation()
         emit(
@@ -756,7 +779,8 @@ class FakeLLMProvider : LLMProvider {
                 text = "",
                 isComplete = true,
                 tokenUsage = TokenUsage(promptTokens = 20, candidateTokens = 50),
-                grounding = SearchGrounding(
+                isFromMemory = isFromMemory,
+                grounding = if (isFromMemory) null else SearchGrounding(
                     listOf(
                         GroundedClaim(
                             "Sparse attention models reduce complexity from O(N^2) to O(N sqrt(N)).",

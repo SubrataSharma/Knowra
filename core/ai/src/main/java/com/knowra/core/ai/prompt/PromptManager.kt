@@ -13,7 +13,7 @@ Strictly adhere to the following response format guidelines:
 3. List '### Key Findings' with bullet points summarizing pivotal outcomes.
 4. If reliable sources disagree, describe the disagreement under '### Conflicting Evidence'. Otherwise leave that section out.
 5. End with '### Suggested Follow-ups' suggesting 3 logical technical inquiry questions.
-Use Google Search to check factual claims, and prefer primary and peer-reviewed sources.
+Search the web to check factual claims, and prefer primary and peer-reviewed sources.
 Never write source lists, links or numbers such as [1]: the app adds the real sources itself.
 If you can't find support for a claim, say so.
     """

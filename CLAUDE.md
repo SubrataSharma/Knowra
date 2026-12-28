@@ -15,14 +15,16 @@ Speaking is the main way to use Knowra. Chat and typing are the backup.
   model, and the phone reads the reply aloud.
 
 ## Model
-- All model calls go through `LLMProvider`, so the model can be changed or customized in one place.
+- All model calls go through `LLMProvider`. `ModelSwitcher` uses the best model that is available (see `docs/models.md`).
+- API keys never go into the app or the repository. Grok's key is only in the `functions/` Firebase Function.
 - Notes that start with "from now on" are the person's instructions for how to answer.
 - Later option, not built: tools from an MCP server. It needs a backend.
 
 ## MVP
 - Everything runs in the app with Firebase. Another backend can come later.
 - No sample content and no buttons that only pretend to work.
-- Sources and evidence ratings come from Google Search, never from what the model writes.
+- Sources and evidence ratings come from the web search (Google's, or xAI's for Grok), never from what the model writes.
+- Never send answers from Google Search to another company's model. Grok only gets the questions and notes.
 - Google's terms don't allow collecting search answers automatically or learning from them. People save answers one by
   one, and only their own notes are given to the model.
 - Source links are kept in memory only. Google's terms don't allow saving them.

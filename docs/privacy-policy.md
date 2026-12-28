@@ -1,6 +1,6 @@
 # Knowra privacy policy
 
-Last changed: 27 December 2026
+Last changed: 28 December 2026
 
 Knowra is a research companion that you talk to. This page says what it keeps, where that goes, and how to remove it.
 
@@ -30,6 +30,12 @@ Knowra shows no ads, sells no data and doesn't track you.
   one by one.
 - **Delete Account** deletes your account and everything in it.
 - To take back a permission, such as the microphone, use your phone's settings.
+
+## When Gemini is busy
+If Gemini can't answer, your question, up to five earlier questions from the same chat and your notes may be sent to
+xAI's Grok instead, which also searches the web. Knowra asks xAI not to store them. Earlier answers aren't sent. See the
+[xAI Privacy Policy](https://x.ai/legal/privacy-policy). To limit how often Grok is used, Knowra counts your questions
+to it for the current day.
 
 ## Age
 Knowra is for people aged 18 and over.

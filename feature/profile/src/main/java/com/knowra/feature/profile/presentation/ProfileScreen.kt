@@ -282,6 +282,13 @@ fun ProfileScreen(
                             fontWeight = FontWeight.Bold
                         )
                     }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Knowra answers with the best model that is available." +
+                            usageStats.lastModel?.let { " Last answer: $it." }.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }
@@ -352,7 +359,7 @@ fun ProfileScreen(
             ProfileSection(title = "Privacy & Data", icon = Icons.Default.Security) {
                 Column {
                     Text(
-                        text = "Your chats, notes, topics and saved answers are kept on this phone and in your account. Your questions, the chat so far and your notes are sent to Google's Gemini to answer you.",
+                        text = "Your chats, notes, topics and saved answers are kept on this phone and in your account. Your questions, the chat so far and your notes are sent to Google's Gemini to answer you. If Gemini is busy, your questions and notes may go to xAI's Grok.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

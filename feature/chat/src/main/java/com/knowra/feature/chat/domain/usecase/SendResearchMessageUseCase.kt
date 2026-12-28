@@ -1,6 +1,7 @@
 package com.knowra.feature.chat.domain.usecase
 
 import com.knowra.core.ai.context.ContextManager
+import com.knowra.core.ai.contract.AIException
 import com.knowra.core.ai.contract.AIHistoryMessage
 import com.knowra.core.ai.contract.AIRequest
 import com.knowra.core.ai.contract.LLMProvider
@@ -49,7 +50,8 @@ class SendResearchMessageUseCase @Inject constructor(
         targetConversationId: String?,
         tier: ModelTier,
         title: String? = null,
-        language: VoiceLanguage = VoiceLanguage.ENGLISH
+        language: VoiceLanguage = VoiceLanguage.ENGLISH,
+        requiresSearch: Boolean = false
     ): Flow<ResearchStreamEvent> = flow {
         // 1. Request validation
         val trimmedPrompt = prompt.trim()
@@ -66,7 +68,7 @@ class SendResearchMessageUseCase @Inject constructor(
         }
 
         if (!tokenUsageTracker.hasAvailableQuota()) {
-            emit(ResearchStreamEvent.Failed(AppError.AIError.QuotaExceeded()))
+            emit(ResearchStreamEvent.Failed(AppError.AIError.QuotaExceeded("This phone has reached its daily limit for questions. It starts again tomorrow.")))
             return@flow
         }
 
@@ -124,12 +126,14 @@ class SendResearchMessageUseCase @Inject constructor(
             history = historyMessages,
             systemInstruction = fullSystemInstruction,
             tier = tier,
-            enableSearchGrounding = true
+            enableSearchGrounding = true,
+            requiresSearch = requiresSearch
         )
 
         // 5 & 6. AI Provider Selection & Streaming
         val textAccumulator = StringBuilder()
         var usage: TokenUsage? = null
+        var modelName: String? = null
 
         try {
             llmProvider.generateContentStream(request).collect { chunk ->
@@ -139,14 +143,18 @@ class SendResearchMessageUseCase @Inject constructor(
                 }
 
                 usage = chunk.tokenUsage ?: usage
+                modelName = chunk.modelName ?: modelName
 
                 // 7 & 8. Sources and the evidence rating come from Google Search, not from the text
                 if (chunk.isComplete) {
                     val rawOutput = textAccumulator.toString()
                     if (rawOutput.isBlank()) {
-                        emit(ResearchStreamEvent.Failed(AppError.AIError.InferenceFailed("Gemini sent an empty answer. Please try again.")))
+                        emit(ResearchStreamEvent.Failed(AppError.AIError.InferenceFailed("The AI sent an empty answer. Please try again.")))
                     } else {
-                        val parsed = GroundedAnswer.build(rawOutput, chunk.grounding)
+                        val answer = GroundedAnswer.build(rawOutput, chunk.grounding)
+                        // Heard as well as seen, because the evidence rating is only on the screen.
+                        val parsed = if (!chunk.isFromMemory) answer else
+                            answer.copy(directAnswer = "${fromMemory(language)} ${answer.directAnswer}".trim())
                         val assistantMessage = Message(
                             id = UUID.randomUUID().toString(),
                             conversationId = conversation.id,
@@ -183,13 +191,21 @@ class SendResearchMessageUseCase @Inject constructor(
                 withContext(NonCancellable) { chatRepository.saveMessage(interrupted) }
             }
             throw e
+        } catch (e: AIException) {
+            emit(ResearchStreamEvent.Failed(e.error, e))
         } catch (e: Exception) {
             // 11. Error handling - propagate real error
             val appError = AppError.AIError.InferenceFailed(e.localizedMessage ?: "Inference error occurred.")
             emit(ResearchStreamEvent.Failed(appError, e))
         } finally {
             // Once per question, also when it was stopped or failed halfway.
-            usage?.let { tokenUsageTracker.recordUsage(it.promptTokens, it.candidateTokens, it.estimatedCostMicros) }
+            usage?.let { tokenUsageTracker.recordUsage(it.promptTokens, it.candidateTokens, it.estimatedCostMicros, modelName) }
         }
+    }
+
+    private fun fromMemory(language: VoiceLanguage) = when (language) {
+        VoiceLanguage.ENGLISH -> "I can't search the web right now, so this is from memory and may be out of date."
+        VoiceLanguage.BENGALI -> "এখন ওয়েবে খুঁজতে পারছি না, তাই এটা আমার আগের জানা থেকে বলছি, পুরোনো হতে পারে।"
+        VoiceLanguage.HINDI -> "अभी वेब पर खोज नहीं हो पा रही है, इसलिए यह पहले की जानकारी है और पुरानी हो सकती है।"
     }
 }

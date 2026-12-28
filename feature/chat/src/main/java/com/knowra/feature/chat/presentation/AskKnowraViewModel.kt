@@ -342,6 +342,7 @@ class AskKnowraViewModel @Inject constructor(
         sendMessage(
             prompt = DailyBriefing.question(topics.map { it.topicName }),
             title = DailyBriefing.TITLE,
+            requiresSearch = true,
             speech = Message::briefingSpeech
         )
         return null
@@ -389,7 +390,12 @@ class AskKnowraViewModel @Inject constructor(
     }
 
     /** [speech] is what is read aloud of the answer in a spoken conversation. */
-    fun sendMessage(prompt: String, title: String? = null, speech: (Message) -> String = Message::spokenAnswer) {
+    fun sendMessage(
+        prompt: String,
+        title: String? = null,
+        requiresSearch: Boolean = false,
+        speech: (Message) -> String = Message::spokenAnswer
+    ) {
         if (prompt.isBlank() || _uiState.value.isGenerating) return
 
         val tier = when (_uiState.value.selectedMode) {
@@ -414,7 +420,8 @@ class AskKnowraViewModel @Inject constructor(
                     targetConversationId = activeConversationId.value,
                     tier = tier,
                     title = title,
-                    language = language
+                    language = language,
+                    requiresSearch = requiresSearch
                 ).collect { event ->
                     when (event) {
                         is ResearchStreamEvent.UserMessageCreated -> {
@@ -445,10 +452,15 @@ class AskKnowraViewModel @Inject constructor(
                             }
                         }
                         is ResearchStreamEvent.Failed -> {
+                            // Someone who only listens has to hear that no answer is coming.
                             _uiState.update {
+                                val isVoice = it.voicePhase == VoicePhase.THINKING
                                 it.copy(
                                     isGenerating = false,
                                     currentStreamingText = "",
+                                    voicePhase = if (isVoice) VoicePhase.SPEAKING else it.voicePhase,
+                                    spokenAnswer = if (isVoice) replies.noAnswer(event.error) else it.spokenAnswer,
+                                    spokenAnswerSuggestionsHtml = null,
                                     errorMessage = ErrorMapper.toUserFriendlyMessage(event.error)
                                 )
                             }

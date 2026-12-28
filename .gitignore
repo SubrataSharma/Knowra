@@ -54,6 +54,10 @@ captures/
 *.keystore
 keystore.properties
 
+# Keys for Firebase Functions
+functions/.env*
+functions/.secret.local
+
 # External native build folder
 .externalNativeBuild
 .cxx/

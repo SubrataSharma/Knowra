@@ -29,7 +29,8 @@ private class PreferencesUsageStore(context: Context) : UsageStore {
         return LocalDate.parse(day) to DailyUsageStats(
             dailyTokenConsumption = preferences.getInt("tokens", 0),
             totalRequestsToday = preferences.getInt("requests", 0),
-            estimatedCostMicros = preferences.getLong("cost_micros", 0L)
+            estimatedCostMicros = preferences.getLong("cost_micros", 0L),
+            lastModel = preferences.getString("last_model", null)
         )
     }
 
@@ -39,6 +40,7 @@ private class PreferencesUsageStore(context: Context) : UsageStore {
             .putInt("tokens", stats.dailyTokenConsumption)
             .putInt("requests", stats.totalRequestsToday)
             .putLong("cost_micros", stats.estimatedCostMicros)
+            .putString("last_model", stats.lastModel)
             .apply()
     }
 }

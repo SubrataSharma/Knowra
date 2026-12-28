@@ -349,7 +349,7 @@ fun AskKnowraScreen(
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
-                                        text = "Synthesizing with Gemini...",
+                                        text = "Looking for an answer...",
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.primary

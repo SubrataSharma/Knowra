@@ -22,9 +22,11 @@ sealed interface AppError {
 
     sealed interface AIError : AppError {
         data class ProviderUnavailable(val providerId: String, override val message: String = "AI provider $providerId is unavailable.") : AIError
-        data class QuotaExceeded(override val message: String = "Daily AI research quota reached. Upgrade or wait for daily reset.") : AIError
+        data class QuotaExceeded(override val message: String = "Today's AI limit is reached. It starts again tomorrow.") : AIError
         data class GenerationCancelled(override val message: String = "Research synthesis was stopped by user.") : AIError
         data class InferenceFailed(override val message: String, val statusCode: Int? = null) : AIError
+        /** The question itself was refused, so another model won't help. */
+        data class Blocked(override val message: String = "The AI didn't want to answer that. Try asking in another way.") : AIError
         data class RateLimited(val retryAfterMs: Long? = null, override val message: String = "Rate limit reached. Please wait a moment.") : AIError
         data class InvalidResponseFormat(override val message: String = "Unable to parse structured research synthesis.") : AIError
     }

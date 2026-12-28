@@ -17,6 +17,7 @@
    - Add the SHA-1 and SHA-256 of the release key and of the key Google Play signs with. Google sign-in needs them.
    - Turn on Crashlytics, and App Check with Play Integrity for Firestore and AI Logic.
    - Publish the database rules: `firebase deploy --only firestore:rules`.
+   - Set up Grok as described in `docs/models.md`, with `ENFORCE_APP_CHECK=true`.
    - Set a budget alert. Gemini and Google Search cost money.
 4. **Google Play:** use `docs/privacy-policy.md` as the privacy policy, and fill in the data safety form to match it.
 
