@@ -74,7 +74,7 @@ class MainNavigationUiTest {
         openMenu()
         composeTestRule.onNodeWithText("Explore").performClick()
 
-        composeTestRule.onNodeWithText("Research Topics in this Pack").assertExists()
+        composeTestRule.onNodeWithText("Suggested topics").assertExists()
         composeTestRule.onNodeWithText("Library").assertIsNotDisplayed()
     }
 }

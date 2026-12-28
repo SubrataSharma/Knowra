@@ -25,6 +25,10 @@ interface FollowedTopicDao {
     @Query("SELECT EXISTS(SELECT 1 FROM followed_topics WHERE userId = :userId AND topicId = :topicId)")
     suspend fun isTopicFollowed(userId: String, topicId: String): Boolean
 
+    /** Removes topics that were unfollowed on another phone. Ones not uploaded yet stay. */
+    @Query("DELETE FROM followed_topics WHERE userId = :userId AND isSynced = 1 AND topicId NOT IN (:remoteIds)")
+    suspend fun deleteSyncedExcept(userId: String, remoteIds: List<String>)
+
     @Query("DELETE FROM followed_topics WHERE userId = :userId")
     suspend fun clearUserFollowedTopics(userId: String)
 

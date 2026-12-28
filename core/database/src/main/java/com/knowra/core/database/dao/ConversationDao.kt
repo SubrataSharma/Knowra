@@ -34,8 +34,9 @@ interface ConversationDao {
     @Query("SELECT * FROM conversations WHERE userId = :userId AND (isSynced = 0 OR syncStatus = 'PENDING')")
     suspend fun getUnsyncedConversations(userId: String): List<ConversationEntity>
 
-    @Query("UPDATE conversations SET isSynced = 1, syncStatus = 'SYNCED' WHERE id = :id AND userId = :userId")
-    suspend fun markSynced(id: String, userId: String)
+    /** Does nothing if the conversation changed after [updatedAt] was uploaded, so the newer change is uploaded too. */
+    @Query("UPDATE conversations SET isSynced = 1, syncStatus = 'SYNCED' WHERE id = :id AND userId = :userId AND updatedAt = :updatedAt")
+    suspend fun markSynced(id: String, userId: String, updatedAt: Long)
 
     @Query("UPDATE conversations SET syncStatus = :status WHERE id = :id AND userId = :userId")
     suspend fun updateSyncStatus(id: String, userId: String, status: String)

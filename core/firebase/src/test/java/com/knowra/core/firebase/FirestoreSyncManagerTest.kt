@@ -91,7 +91,7 @@ private class TestConversationDao : ConversationDao {
     override suspend fun getUnsyncedConversations(userId: String): List<ConversationEntity> =
         conversations.value.values.filter { it.userId == userId && !it.isSynced }
 
-    override suspend fun markSynced(id: String, userId: String) {
+    override suspend fun markSynced(id: String, userId: String, updatedAt: Long) {
         val current = conversations.value[id] ?: return
         conversations.value = conversations.value + (id to current.copy(isSynced = true, syncStatus = "SYNCED"))
     }
@@ -104,6 +104,7 @@ private class TestConversationDao : ConversationDao {
 }
 
 private class TestChatMessageDao : ChatMessageDao {
+    override suspend fun getMessageOnce(id: String, userId: String): ChatMessageEntity? = null
     private val messages = MutableStateFlow<Map<String, ChatMessageEntity>>(emptyMap())
 
     override fun getMessagesForConversation(conversationId: String, userId: String): Flow<List<ChatMessageEntity>> =
@@ -141,6 +142,7 @@ private class TestChatMessageDao : ChatMessageDao {
 }
 
 private class TestSavedResearchDao : SavedResearchDao {
+    override suspend fun deleteSyncedExcept(userId: String, remoteIds: List<String>) = Unit
     private val items = MutableStateFlow<Map<String, SavedResearchEntity>>(emptyMap())
 
     override fun getSavedResearch(userId: String): Flow<List<SavedResearchEntity>> =
@@ -177,6 +179,7 @@ private class TestSavedResearchDao : SavedResearchDao {
 }
 
 private class TestUserNoteDao : UserNoteDao {
+    override suspend fun deleteSyncedExcept(userId: String, remoteIds: List<String>) = Unit
     private val notes = MutableStateFlow<Map<String, UserNoteEntity>>(emptyMap())
 
     override fun getUserNotes(userId: String): Flow<List<UserNoteEntity>> =
@@ -208,6 +211,7 @@ private class TestUserNoteDao : UserNoteDao {
 }
 
 private class TestFollowedTopicDao : FollowedTopicDao {
+    override suspend fun deleteSyncedExcept(userId: String, remoteIds: List<String>) = Unit
     private val topics = MutableStateFlow<Map<String, FollowedTopicEntity>>(emptyMap())
 
     override fun getFollowedTopics(userId: String): Flow<List<FollowedTopicEntity>> =

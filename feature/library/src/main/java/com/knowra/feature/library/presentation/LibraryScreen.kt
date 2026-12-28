@@ -1,5 +1,6 @@
 package com.knowra.feature.library.presentation
 
+import android.text.format.DateUtils
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -7,7 +8,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -15,327 +15,213 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ChatBubbleOutline
-import androidx.compose.material.icons.filled.EditNote
-import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.PrimaryScrollableTabRow
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.knowra.core.designsystem.components.EvidenceStatus
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.knowra.core.ai.parsing.decodeSourceNames
+import com.knowra.core.common.model.EvidenceStatus
+import com.knowra.core.database.entity.ConversationEntity
+import com.knowra.core.database.entity.SavedResearchEntity
+import com.knowra.core.database.entity.UserNoteEntity
 import com.knowra.core.designsystem.components.EvidenceStatusBadge
 import com.knowra.core.designsystem.components.KnowraCard
-
-data class SavedResearchItem(
-    val id: String,
-    val title: String,
-    val summary: String,
-    val topicName: String,
-    val savedDate: String,
-    val evidenceStatus: EvidenceStatus
-)
-
-data class SavedConversationItem(
-    val id: String,
-    val title: String,
-    val lastMessage: String,
-    val messageCount: Int,
-    val updatedDate: String
-)
-
-data class PersonalNoteItem(
-    val id: String,
-    val title: String,
-    val content: String,
-    val date: String
-)
+import com.knowra.core.designsystem.components.MIC_BUTTON_SPACE
+import com.knowra.core.designsystem.components.answerText
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LibraryScreen(
-    onNavigateToConversation: (conversationId: String) -> Unit,
+    onListen: (answerId: String) -> Unit,
+    onOpenChat: (conversationId: String) -> Unit,
+    viewModel: LibraryViewModel? = null,
     modifier: Modifier = Modifier
 ) {
-    var selectedTabIndex by remember { mutableIntStateOf(0) }
-    var searchQuery by remember { mutableStateOf("") }
+    val uiState = viewModel?.uiState?.collectAsStateWithLifecycle()?.value ?: LibraryUiState()
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var search by rememberSaveable { mutableStateOf("") }
+    val isMatch: (List<String?>) -> Boolean = { texts -> texts.any { it?.contains(search.trim(), ignoreCase = true) == true } }
+    val answers = uiState.savedAnswers.filter { isMatch(listOf(it.title, it.summary, it.detailedExplanation)) }
+    val notes = uiState.notes.filter { isMatch(listOf(it.content)) }
+    val chats = uiState.chats.filter { isMatch(listOf(it.title)) }
 
-    val tabTitles = listOf("Research", "Conversations", "Notes", "Collections")
-
-    val savedResearchList = remember {
-        listOf(
-            SavedResearchItem(
-                id = "sr-1",
-                title = "Scaling Test-Time Compute in Large Language Models",
-                summary = "Empirical validation showing test-time tree search outperforms pre-training parameter expansion on formal theorem proving.",
-                topicName = "Reasoning Models",
-                savedDate = "Yesterday",
-                evidenceStatus = EvidenceStatus.SUPPORTED
-            ),
-            SavedResearchItem(
-                id = "sr-2",
-                title = "State Space Duality (SSD) and Recurrent Mamba 2",
-                summary = "Mathematical equivalence between structured state-space models and multi-head masked attention mechanisms.",
-                topicName = "Linear Attention",
-                savedDate = "3 days ago",
-                evidenceStatus = EvidenceStatus.SUPPORTED
-            )
-        )
-    }
-
-    val savedConversations = remember {
-        listOf(
-            SavedConversationItem(
-                id = "conv-1",
-                title = "Test-Time Reasoning & Verification",
-                lastMessage = "Test-time compute allows smaller base models to rival models 10x their parameter size...",
-                messageCount = 6,
-                updatedDate = "Today, 10:14 AM"
-            ),
-            SavedConversationItem(
-                id = "conv-2",
-                title = "Mechanistic Interpretability of Transformers",
-                lastMessage = "Induction heads in 2-layer attention networks perform associative copy operations...",
-                messageCount = 4,
-                updatedDate = "Dec 16, 2026"
-            )
-        )
-    }
-
-    val personalNotes = remember {
-        listOf(
-            PersonalNoteItem(
-                id = "note-1",
-                title = "MCTS Value Heads in Reasoning Architectures",
-                content = "Key question to investigate: How do learned value heads balance exploration vs verification latency in math domains?",
-                date = "Dec 15, 2026"
-            )
-        )
-    }
-
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-    ) {
+    Column(modifier.fillMaxSize()) {
         OutlinedTextField(
-            value = searchQuery,
-            onValueChange = { searchQuery = it },
-            placeholder = { Text("Search your saved knowledge...", style = MaterialTheme.typography.bodyMedium) },
-            leadingIcon = {
-                Icon(
-                    imageVector = Icons.Default.Search,
-                    contentDescription = "Search",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            },
+            value = search,
+            onValueChange = { search = it },
+            placeholder = { Text("Search your library") },
+            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
             shape = RoundedCornerShape(16.dp),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = MaterialTheme.colorScheme.surface,
-                unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                focusedBorderColor = MaterialTheme.colorScheme.primary,
-                unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
-            ),
+            singleLine = true,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            singleLine = true
+                .padding(horizontal = 16.dp, vertical = 8.dp)
         )
-
-        PrimaryScrollableTabRow(
-            selectedTabIndex = selectedTabIndex,
-            containerColor = Color.Transparent,
-            contentColor = MaterialTheme.colorScheme.primary,
-            edgePadding = 8.dp
-        ) {
-            tabTitles.forEachIndexed { index, title ->
-                Tab(
-                    selected = selectedTabIndex == index,
-                    onClick = { selectedTabIndex = index },
-                    text = {
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = if (selectedTabIndex == index) FontWeight.Bold else FontWeight.Medium
-                        )
-                    }
-                )
-            }
+        PrimaryTabRow(selectedTabIndex = tab, containerColor = Color.Transparent) {
+            Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Saved answers") })
+            Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Notes") })
+            Tab(selected = tab == 2, onClick = { tab = 2 }, text = { Text("Chats") })
         }
-
         LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 16.dp),
-            contentPadding = PaddingValues(vertical = 16.dp),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = MIC_BUTTON_SPACE),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            when (selectedTabIndex) {
-                0 -> {
-                    items(savedResearchList) { item ->
-                        KnowraCard {
-                            Column {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = item.topicName,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    EvidenceStatusBadge(status = item.evidenceStatus)
-                                }
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Text(
-                                    text = item.title,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = item.summary,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    text = "Saved ${item.savedDate}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
+            when {
+                uiState.isLoading -> Unit
+                tab == 0 && answers.isEmpty() -> item {
+                    EmptyNote(
+                        if (search.isBlank()) "Nothing saved yet. After an answer, say \u201Csave this\u201D or tap its bookmark."
+                        else "No saved answers match your search."
+                    )
+                }
+                tab == 0 -> items(answers, key = { it.id }) { answer ->
+                    SavedAnswerCard(answer, onListen = { onListen(answer.id) }, onRemove = { viewModel?.remove(answer.id) })
+                }
+                tab == 1 -> {
+                    item { NewNote(onAdd = { viewModel?.addNote(it) }) }
+                    if (notes.isEmpty() && search.isNotBlank()) item { EmptyNote("No notes match your search.") }
+                    items(notes, key = { it.id }) { note ->
+                        NoteCard(note, onDelete = { viewModel?.deleteNote(note.id) })
                     }
                 }
-                1 -> {
-                    items(savedConversations) { conv ->
-                        KnowraCard(onClick = { onNavigateToConversation(conv.id) }) {
-                            Column {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Row(
-                                        modifier = Modifier.weight(1f),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.ChatBubbleOutline,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(
-                                            text = conv.title,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = "${conv.messageCount} msgs",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = conv.lastMessage,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 2
-                                )
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Text(
-                                    text = conv.updatedDate,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
+                chats.isEmpty() -> item {
+                    EmptyNote(
+                        if (search.isBlank()) "No chats yet. Tap the microphone to start one."
+                        else "No chats match your search."
+                    )
                 }
-                2 -> {
-                    items(personalNotes) { note ->
-                        KnowraCard {
-                            Column {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = Icons.Default.EditNote,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.secondary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = note.title,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Text(
-                                    text = note.content,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    text = note.date,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-                }
-                3 -> {
-                    item {
-                        KnowraCard {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Default.Folder,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column {
-                                    Text(
-                                        text = "Frontier Reasoning Papers",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Text(
-                                        text = "4 documents • 2 notes",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
+                else -> items(chats, key = { it.id }) { chat -> ChatCard(chat, onOpen = { onOpenChat(chat.id) }) }
             }
         }
     }
+}
+
+@Composable
+private fun EmptyNote(text: String) {
+    Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+private fun SavedAnswerCard(answer: SavedResearchEntity, onListen: () -> Unit, onRemove: () -> Unit) {
+    var isOpen by rememberSaveable(answer.id) { mutableStateOf(false) }
+    KnowraCard(onClick = { isOpen = !isOpen }) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(answer.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            EvidenceStatusBadge(
+                EvidenceStatus.entries.find { it.name == answer.evidenceStatus } ?: EvidenceStatus.UNVERIFIED
+            )
+            Text(
+                answerText(answer.summary),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = if (isOpen) Int.MAX_VALUE else 3,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (isOpen) {
+                answer.detailedExplanation?.takeIf { it.isNotBlank() }?.let {
+                    Text(answerText(it), style = MaterialTheme.typography.bodyMedium)
+                }
+                decodeSourceNames(answer.citationsJson)?.takeIf { it.isNotEmpty() }?.let { sources ->
+                    Text(
+                        "Sources: " + sources.joinToString { "[${it.index}] ${it.title}" },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Button(onClick = onListen) {
+                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Listen")
+                }
+                TextButton(onClick = onRemove) { Text("Remove") }
+                Spacer(Modifier.weight(1f))
+                TimeAgo(answer.savedAt)
+            }
+        }
+    }
+}
+
+@Composable
+private fun NewNote(onAdd: (String) -> Unit) {
+    var text by rememberSaveable { mutableStateOf("") }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            "Tap the microphone and say \u201Ctake a note\u201D and your note, or type it here. Knowra uses your notes when it answers. To change how it answers, start with \u201Cfrom now on\u201D.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        OutlinedTextField(
+            value = text,
+            onValueChange = { text = it },
+            placeholder = { Text("New note") },
+            trailingIcon = {
+                TextButton(onClick = { onAdd(text); text = "" }, enabled = text.isNotBlank()) { Text("Add") }
+            },
+            shape = RoundedCornerShape(16.dp),
+            maxLines = 4,
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
+
+@Composable
+private fun NoteCard(note: UserNoteEntity, onDelete: () -> Unit) {
+    KnowraCard {
+        Column {
+            Text(note.content, style = MaterialTheme.typography.bodyMedium)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TimeAgo(note.updatedAt)
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = onDelete) { Text("Delete") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChatCard(chat: ConversationEntity, onOpen: () -> Unit) {
+    KnowraCard(onClick = onOpen) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                chat.title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            TimeAgo(chat.updatedAt)
+        }
+    }
+}
+
+@Composable
+private fun TimeAgo(time: Long) {
+    Text(
+        DateUtils.getRelativeTimeSpanString(time, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString(),
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
 }

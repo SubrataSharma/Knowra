@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
@@ -53,6 +54,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,6 +71,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.knowra.core.designsystem.components.EvidenceStatusBadge
+import com.knowra.core.designsystem.components.answerText
+import com.knowra.core.common.model.VoiceLanguage
 import com.knowra.core.designsystem.theme.KnowraAccentBrush
 import com.knowra.feature.chat.domain.model.Message
 import com.knowra.feature.chat.domain.model.MessageStatus
@@ -77,7 +81,7 @@ import java.util.Date
 
 @Composable
 fun AskKnowraScreen(
-    initialPrompt: String? = null,
+    start: AskStart? = null,
     userName: String? = null,
     viewModel: AskKnowraViewModel = hiltViewModel(),
     modifier: Modifier = Modifier
@@ -86,8 +90,10 @@ fun AskKnowraScreen(
     val clipboardManager = LocalClipboardManager.current
     val listState = rememberLazyListState()
 
+    val settings = viewModel.settings.collectAsStateWithLifecycle().value ?: return
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val messages by viewModel.messages.collectAsStateWithLifecycle()
+    val savedAnswerIds by viewModel.savedAnswerIds.collectAsStateWithLifecycle()
 
     var textInput by remember { mutableStateOf("") }
 
@@ -96,6 +102,7 @@ fun AskKnowraScreen(
     val showMessage: (String) -> Unit = { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
     val voiceOutput = rememberVoiceOutput()
     val (voiceInput, listen) = rememberVoiceInput(
+        language = settings.voiceLanguage,
         onResult = viewModel::onHeard,
         onError = { message ->
             viewModel.endVoiceConversation()
@@ -116,10 +123,11 @@ fun AskKnowraScreen(
             }
             VoicePhase.SPEAKING -> voiceOutput.speak(
                 text = uiState.spokenAnswer,
+                voice = viewModel.settings.value ?: settings,
                 onDone = viewModel::onAnswerSpoken,
                 onError = {
                     viewModel.endVoiceConversation()
-                    showMessage(CANNOT_SPEAK)
+                    showMessage(cannotSpeak(settings.voiceLanguage))
                 }
             )
             else -> voiceOutput.stop()
@@ -137,10 +145,11 @@ fun AskKnowraScreen(
     var hourOfDay by remember { mutableIntStateOf(Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) }
     LifecycleEventEffect(Lifecycle.Event.ON_START) { hourOfDay = Calendar.getInstance().get(Calendar.HOUR_OF_DAY) }
 
-    LaunchedEffect(initialPrompt) {
-        if (!initialPrompt.isNullOrBlank() && messages.isEmpty()) {
-            viewModel.sendMessage(initialPrompt)
-        }
+    // Saved, so that turning the phone doesn't ask the question again.
+    var hasStarted by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (start != null && !hasStarted) viewModel.begin(start)
+        hasStarted = true
     }
 
     // The chat is hidden during a spoken conversation, so it moves to the newest answer when that ends.
@@ -280,10 +289,11 @@ fun AskKnowraScreen(
                                 readAloudMessageId = msg.id
                                 voiceOutput.speak(
                                     text = msg.fullSpeech(),
+                                    voice = settings,
                                     onDone = { readAloudMessageId = null },
                                     onError = {
                                         readAloudMessageId = null
-                                        showMessage(CANNOT_SPEAK)
+                                        showMessage(cannotSpeak(settings.voiceLanguage))
                                     }
                                 )
                             }
@@ -295,9 +305,8 @@ fun AskKnowraScreen(
                             clipboardManager.setText(AnnotatedString(textToCopy))
                             Toast.makeText(context, "Copied to clipboard", Toast.LENGTH_SHORT).show()
                         },
-                        onSave = {
-                            Toast.makeText(context, "Saved to Research Library", Toast.LENGTH_SHORT).show()
-                        },
+                        isSaved = msg.id in savedAnswerIds,
+                        onSave = { viewModel.toggleSaved(msg) },
                         onShare = {
                             val shareIntent = Intent(Intent.ACTION_SEND).apply {
                                 type = "text/plain"
@@ -409,8 +418,8 @@ fun AskKnowraScreen(
     }
 }
 
-private const val CANNOT_SPEAK =
-    "This phone can't read answers aloud. Check Text-to-speech in your phone's settings."
+private fun cannotSpeak(language: VoiceLanguage) =
+    "This phone has no ${language.englishName} voice. You can add one under Text-to-speech in your phone's settings."
 
 @Composable
 private fun KeepScreenOn(isOn: Boolean) {
@@ -447,6 +456,7 @@ private fun UserMessageBubble(message: Message) {
 private fun AssistantResearchCard(
     message: Message,
     isSpeaking: Boolean,
+    isSaved: Boolean,
     onPlayTts: () -> Unit,
     onCopy: () -> Unit,
     onSave: () -> Unit,
@@ -666,9 +676,9 @@ private fun AssistantResearchCard(
 
             IconButton(onClick = onSave, modifier = Modifier.size(32.dp)) {
                 Icon(
-                    imageVector = Icons.Default.BookmarkBorder,
-                    contentDescription = "Save to Library",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    imageVector = if (isSaved) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+                    contentDescription = if (isSaved) "Remove from Library" else "Save to Library",
+                    tint = if (isSaved) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(18.dp)
                 )
             }

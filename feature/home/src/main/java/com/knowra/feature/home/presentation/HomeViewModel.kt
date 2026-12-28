@@ -2,67 +2,56 @@ package com.knowra.feature.home.presentation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.knowra.core.database.entity.DevelopmentEntity
-import com.knowra.core.database.entity.FollowedTopicEntity
-import com.knowra.core.database.entity.TopicEntity
-import com.knowra.feature.home.domain.usecase.GetDailyBriefingUseCase
-import com.knowra.feature.home.domain.usecase.GetFollowedTopicsUseCase
-import com.knowra.feature.home.domain.usecase.GetRecommendationsUseCase
+import com.knowra.core.ai.parsing.GroundedAnswer
+import com.knowra.core.ai.parsing.toSavedList
+import com.knowra.core.common.model.EvidenceStatus
+import com.knowra.core.firebase.library.UserLibrary
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.stateIn
+import java.time.LocalDate
 import javax.inject.Inject
 
+data class Briefing(val summary: String, val findings: List<String>, val evidenceStatus: EvidenceStatus)
+
 data class HomeUiState(
-    val followedTopics: List<FollowedTopicEntity> = emptyList(),
-    val dailyBriefing: List<DevelopmentEntity> = emptyList(),
-    val recommendations: List<TopicEntity> = emptyList(),
-    val isBriefingLoading: Boolean = true,
-    val error: String? = null
+    val topics: List<String> = emptyList(),
+    /** Null until today's briefing has been made. */
+    val briefing: Briefing? = null,
+    val isLoading: Boolean = false
 )
 
 @HiltViewModel
-class HomeViewModel @Inject constructor(
-    getFollowedTopicsUseCase: GetFollowedTopicsUseCase,
-    getDailyBriefingUseCase: GetDailyBriefingUseCase,
-    getRecommendationsUseCase: GetRecommendationsUseCase
-) : ViewModel() {
+class HomeViewModel @Inject constructor(library: UserLibrary) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(HomeUiState())
-    val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
+    private val day = MutableStateFlow(LocalDate.now())
 
-    init {
-        // Collect Followed Topics
-        viewModelScope.launch {
-            getFollowedTopicsUseCase()
-                .catch { e -> _uiState.update { it.copy(error = e.message) } }
-                .collect { topics ->
-                    _uiState.update { it.copy(followedTopics = topics) }
-                }
-        }
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val uiState: StateFlow<HomeUiState> = combine(
+        library.topics(),
+        day.flatMapLatest(library::briefing)
+    ) { topics, answer ->
+        HomeUiState(
+            topics = topics.map { it.topicName },
+            briefing = answer?.let {
+                Briefing(
+                    // The numbered source list is in the chat, not here.
+                    summary = GroundedAnswer.removeSourceNumbers(it.directAnswer ?: it.content),
+                    findings = it.keyFindingsJson.toSavedList(),
+                    evidenceStatus = EvidenceStatus.entries.find { status -> status.name == it.verificationStatus }
+                        ?: EvidenceStatus.UNVERIFIED
+                )
+            }
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState(isLoading = true))
 
-        // Collect Personalized Daily Briefing
-        viewModelScope.launch {
-            getDailyBriefingUseCase()
-                .catch { e -> 
-                    _uiState.update { it.copy(error = e.message, isBriefingLoading = false) } 
-                }
-                .collect { briefing ->
-                    _uiState.update { it.copy(dailyBriefing = briefing, isBriefingLoading = false) }
-                }
-        }
-
-        // Collect Recommendations
-        viewModelScope.launch {
-            getRecommendationsUseCase()
-                .catch { e -> _uiState.update { it.copy(error = e.message) } }
-                .collect { recs ->
-                    _uiState.update { it.copy(recommendations = recs) }
-                }
-        }
+    /** Called whenever the screen appears, because the app can stay open past midnight. */
+    fun refreshDay() {
+        day.value = LocalDate.now()
     }
 }

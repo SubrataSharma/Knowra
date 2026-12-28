@@ -12,7 +12,8 @@ import com.knowra.core.ai.usage.TokenUsageTracker
 import com.knowra.core.common.AppError
 import com.knowra.core.common.Result
 import com.knowra.core.common.auth.AuthRepository
-import com.knowra.core.database.dao.UserMemoryDao
+import com.knowra.core.common.model.VoiceLanguage
+import com.knowra.core.firebase.library.UserLibrary
 import com.knowra.feature.chat.domain.model.Conversation
 import com.knowra.feature.chat.domain.model.Message
 import com.knowra.feature.chat.domain.model.MessageStatus
@@ -23,6 +24,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withContext
+import java.time.LocalDate
 import java.util.UUID
 import javax.inject.Inject
 
@@ -38,14 +40,16 @@ class SendResearchMessageUseCase @Inject constructor(
     private val llmProvider: LLMProvider,
     private val authRepository: AuthRepository,
     private val tokenUsageTracker: TokenUsageTracker,
-    private val userMemoryDao: UserMemoryDao? = null
+    private val library: UserLibrary? = null
 ) {
     private val contextManager = ContextManager(maxTurns = 10)
 
     operator fun invoke(
         prompt: String,
         targetConversationId: String?,
-        tier: ModelTier
+        tier: ModelTier,
+        title: String? = null,
+        language: VoiceLanguage = VoiceLanguage.ENGLISH
     ): Flow<ResearchStreamEvent> = flow {
         // 1. Request validation
         val trimmedPrompt = prompt.trim()
@@ -67,29 +71,20 @@ class SendResearchMessageUseCase @Inject constructor(
         }
 
         val now = System.currentTimeMillis()
-        val conversation: Conversation = if (!targetConversationId.isNullOrBlank()) {
-            chatRepository.getConversationOnce(targetConversationId, userId)
-                ?: run {
-                    val newConvResult = chatRepository.createConversation(userId, trimmedPrompt.take(40).replace("\n", " ").trim())
-                    when (newConvResult) {
-                        is Result.Success -> newConvResult.data
-                        is Result.Failure -> {
-                            emit(ResearchStreamEvent.Failed(newConvResult.error, newConvResult.cause))
-                            return@flow
-                        }
-                        is Result.Loading -> return@flow
-                    }
-                }
-        } else {
-            val newConvResult = chatRepository.createConversation(userId, trimmedPrompt.take(40).replace("\n", " ").trim())
-            when (newConvResult) {
-                is Result.Success -> newConvResult.data
-                is Result.Failure -> {
-                    emit(ResearchStreamEvent.Failed(newConvResult.error, newConvResult.cause))
-                    return@flow
-                }
-                is Result.Loading -> return@flow
+        val existing = targetConversationId?.let { chatRepository.getConversationOnce(it, userId) }
+        val conversation = existing ?: when (
+            val created = chatRepository.createConversation(
+                userId = userId,
+                title = title ?: trimmedPrompt.take(60).replace("\n", " ").trim(),
+                id = targetConversationId ?: UUID.randomUUID().toString()
+            )
+        ) {
+            is Result.Success -> created.data
+            is Result.Failure -> {
+                emit(ResearchStreamEvent.Failed(created.error, created.cause))
+                return@flow
             }
+            is Result.Loading -> return@flow
         }
 
         // 3. User message created and immediately persisted
@@ -119,17 +114,10 @@ class SendResearchMessageUseCase @Inject constructor(
                 .map { AIHistoryMessage(role = it.role, content = GroundedAnswer.removeSourceNumbers(it.content)) }
         )
 
-        // 4b. Long-Term Memory Injection
-        val memoryFragments = runCatching {
-            userMemoryDao?.getUserMemoriesOnce(userId) ?: emptyList()
-        }.getOrDefault(emptyList())
+        // 4b. The person's own notes
+        val notes = runCatching { library?.notesFor(trimmedPrompt).orEmpty() }.getOrDefault(emptyList())
 
-        val memoryInstruction = if (memoryFragments.isNotEmpty()) {
-            "\n\nPersistent Researcher Context & Memory:\n" +
-                    memoryFragments.take(5).joinToString("\n") { "- [${it.category}]: ${it.fact}" }
-        } else ""
-
-        val fullSystemInstruction = PromptManager.SYSTEM_RESEARCH_INSTRUCTION + memoryInstruction
+        val fullSystemInstruction = PromptManager.researchInstruction(LocalDate.now(), notes, language)
 
         val request = AIRequest(
             prompt = trimmedPrompt,

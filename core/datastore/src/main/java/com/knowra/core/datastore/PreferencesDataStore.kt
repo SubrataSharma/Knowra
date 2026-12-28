@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import com.knowra.core.common.model.VoiceLanguage
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
@@ -23,6 +24,7 @@ class PreferencesDataStore @Inject constructor(
         val SPEECH_RATE = floatPreferencesKey("speech_rate")
         val SPEECH_PITCH = floatPreferencesKey("speech_pitch")
         val VOICE_LANGUAGE = stringPreferencesKey("voice_language")
+        val BRIEFING_REMINDER = booleanPreferencesKey("briefing_reminder")
         val AUTO_READ_RESPONSE = booleanPreferencesKey("auto_read_response")
         val RESEARCH_MODE = stringPreferencesKey("research_mode")
         val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
@@ -42,7 +44,6 @@ class PreferencesDataStore @Inject constructor(
 
             val speechRate = preferences[PreferencesKeys.SPEECH_RATE] ?: 1.0f
             val speechPitch = preferences[PreferencesKeys.SPEECH_PITCH] ?: 1.0f
-            val voiceLanguage = preferences[PreferencesKeys.VOICE_LANGUAGE] ?: "en-US"
             val autoRead = preferences[PreferencesKeys.AUTO_READ_RESPONSE] ?: false
 
             val researchModeStr = preferences[PreferencesKeys.RESEARCH_MODE] ?: PersistedResearchMode.DEEP_RESEARCH.name
@@ -55,7 +56,8 @@ class PreferencesDataStore @Inject constructor(
                 themeMode = themeMode,
                 speechRate = speechRate,
                 speechPitch = speechPitch,
-                voiceLanguage = voiceLanguage,
+                voiceLanguage = VoiceLanguage.of(preferences[PreferencesKeys.VOICE_LANGUAGE]),
+                isBriefingReminderOn = preferences[PreferencesKeys.BRIEFING_REMINDER] ?: false,
                 autoReadResponse = autoRead,
                 researchMode = researchMode,
                 isOnboardingCompleted = onboardingCompleted
@@ -80,9 +82,15 @@ class PreferencesDataStore @Inject constructor(
         }
     }
 
-    suspend fun setVoiceLanguage(language: String) {
+    suspend fun setVoiceLanguage(language: VoiceLanguage) {
         dataStore.edit { preferences ->
-            preferences[PreferencesKeys.VOICE_LANGUAGE] = language
+            preferences[PreferencesKeys.VOICE_LANGUAGE] = language.code
+        }
+    }
+
+    suspend fun setBriefingReminder(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.BRIEFING_REMINDER] = enabled
         }
     }
 

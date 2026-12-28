@@ -11,11 +11,12 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import com.knowra.core.ai.contract.ResearchResponse
+import com.knowra.core.datastore.UserPreferences
 import com.knowra.feature.chat.domain.model.Message
 
 /** Reads text aloud with the phone's own voice. Use it on the main thread only. */
 class VoiceOutput(private val context: Context) {
-    private class Speech(val text: String, val onDone: () -> Unit, val onError: () -> Unit)
+    private class Speech(val text: String, val voice: UserPreferences, val onDone: () -> Unit, val onError: () -> Unit)
 
     private val mainThread = Handler(Looper.getMainLooper())
     private var engine: TextToSpeech? = null
@@ -24,9 +25,9 @@ class VoiceOutput(private val context: Context) {
     private var speechNumber = 0
 
     /** Replaces anything being read. Calls exactly one of [onDone] and [onError], unless [stop] comes first. */
-    fun speak(text: String, onDone: () -> Unit, onError: () -> Unit) {
+    fun speak(text: String, voice: UserPreferences, onDone: () -> Unit, onError: () -> Unit) {
         speechNumber++
-        current = Speech(text, onDone, onError)
+        current = Speech(text, voice, onDone, onError)
         when {
             isReady -> startSpeaking()
             engine == null -> engine = TextToSpeech(context) { status -> mainThread.post { onEngineStarted(status) } }
@@ -68,6 +69,13 @@ class VoiceOutput(private val context: Context) {
 
     private fun startSpeaking() {
         val speech = current ?: return
+        val hasVoice = engine?.setLanguage(speech.voice.voiceLanguage.locale())?.let { it >= TextToSpeech.LANG_AVAILABLE }
+        if (hasVoice != true) {
+            finish(succeeded = false)
+            return
+        }
+        engine?.setSpeechRate(speech.voice.speechRate)
+        engine?.setPitch(speech.voice.speechPitch)
         val parts = splitForSpeech(speech.text, TextToSpeech.getMaxSpeechInputLength() - 1)
         if (parts.isEmpty()) {
             finish(succeeded = true)
@@ -115,7 +123,7 @@ internal fun splitForSpeech(text: String, maxLength: Int): List<String> {
     var rest = text.trim()
     while (rest.length > maxLength) {
         val window = rest.take(maxLength)
-        val sentenceEnd = window.lastIndexOfAny(listOf(". ", "? ", "! ", "\n"))
+        val sentenceEnd = window.lastIndexOfAny(listOf(". ", "? ", "! ", "। ", "\n"))
         val cut = when {
             sentenceEnd > 0 -> sentenceEnd + 1
             window.lastIndexOf(' ') > 0 -> window.lastIndexOf(' ')
@@ -140,6 +148,12 @@ internal fun cleanForSpeech(text: String): String = text
 /** In a spoken conversation only the direct answer is read. The details stay on the screen. */
 internal fun Message.spokenAnswer(): String =
     cleanForSpeech(researchResponse?.directAnswer?.ifBlank { null } ?: content)
+
+/** A briefing is meant to be heard, so its findings are read too. */
+internal fun Message.briefingSpeech(): String = cleanForSpeech(
+    researchResponse?.let { (listOf(it.directAnswer) + it.keyFindings).filter(String::isNotBlank).joinToString("\n") }
+        ?.ifBlank { null } ?: content
+)
 
 /** Everything there is to read when someone taps "Read aloud". */
 internal fun Message.fullSpeech(): String =

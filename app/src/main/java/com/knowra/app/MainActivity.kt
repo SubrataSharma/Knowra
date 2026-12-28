@@ -1,12 +1,18 @@
 package com.knowra.app
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,9 +25,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerState
 import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.FabPosition
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalNavigationDrawer
@@ -30,6 +38,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -37,9 +46,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -52,21 +63,36 @@ import com.knowra.app.navigation.KnowraDestination
 import com.knowra.app.navigation.KnowraMainTopBar
 import com.knowra.app.navigation.KnowraMenu
 import com.knowra.app.navigation.KnowraNavHost
+import com.knowra.app.navigation.openAskKnowra
+import com.knowra.app.reminder.BriefingReminder
 import com.knowra.core.common.auth.AuthState
 import com.knowra.core.common.auth.AuthUser
+import com.knowra.core.designsystem.components.KnowraMicButton
 import com.knowra.core.designsystem.theme.KnowraAccentBrush
 import com.knowra.core.designsystem.theme.KnowraBackgroundBrush
 import com.knowra.core.designsystem.theme.KnowraTheme
 import com.knowra.feature.auth.presentation.AuthViewModel
 import com.knowra.feature.auth.presentation.LoginScreen
 import com.knowra.feature.auth.presentation.RegistrationScreen
+import com.knowra.feature.chat.presentation.AskStart
+import com.knowra.feature.home.presentation.HomeViewModel
+import com.knowra.feature.library.presentation.LibraryViewModel
+import com.knowra.feature.profile.presentation.ProfileViewModel
+import com.knowra.feature.research.presentation.ExploreViewModel
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+
+    /** What to do first, if a notification opened the app. */
+    private val firstAction = MutableStateFlow<AskStart?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // After a rotation the intent is still the old one.
+        if (savedInstanceState == null) readIntent(intent)
         // Knowra is always dark, so the status and navigation bar icons are always light.
         val barStyle = SystemBarStyle.dark(Color.Transparent.toArgb())
         enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
@@ -93,24 +119,8 @@ class MainActivity : ComponentActivity() {
                         is AuthState.Authenticating -> {
                             AuthLoadingSplash()
                         }
-                        is AuthState.Authenticated -> {
-                            KnowraMainApp(
-                                currentUser = state.user,
-                                homeViewModel = androidx.hilt.navigation.compose.hiltViewModel(),
-                                profileViewModel = androidx.hilt.navigation.compose.hiltViewModel(),
-                                onSignOut = { authViewModel.signOut() },
-                                onDeleteAccount = { deleteAccount(authViewModel) }
-                            )
-                        }
-                        is AuthState.Anonymous -> {
-                            KnowraMainApp(
-                                currentUser = state.user,
-                                homeViewModel = androidx.hilt.navigation.compose.hiltViewModel(),
-                                profileViewModel = androidx.hilt.navigation.compose.hiltViewModel(),
-                                onSignOut = { authViewModel.signOut() },
-                                onDeleteAccount = { deleteAccount(authViewModel) }
-                            )
-                        }
+                        is AuthState.Authenticated -> SignedInApp(state.user, authViewModel)
+                        is AuthState.Anonymous -> SignedInApp(state.user, authViewModel)
                         is AuthState.AuthenticationError -> {
                             AuthNavHost(viewModel = authViewModel)
                         }
@@ -118,6 +128,30 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        readIntent(intent)
+    }
+
+    private fun readIntent(intent: Intent) {
+        if (intent.getBooleanExtra(BriefingReminder.EXTRA_PLAY_BRIEFING, false)) firstAction.value = AskStart.PlayBriefing
+    }
+
+    @Composable
+    private fun SignedInApp(user: AuthUser, authViewModel: AuthViewModel) {
+        KnowraMainApp(
+            currentUser = user,
+            homeViewModel = hiltViewModel(),
+            exploreViewModel = hiltViewModel(),
+            libraryViewModel = hiltViewModel(),
+            profileViewModel = hiltViewModel(),
+            firstAction = firstAction.collectAsStateWithLifecycle().value,
+            onFirstActionDone = { firstAction.value = null },
+            onSignOut = { authViewModel.signOut() },
+            onDeleteAccount = { deleteAccount(authViewModel) }
+        )
     }
 
     private fun deleteAccount(authViewModel: AuthViewModel) {
@@ -202,8 +236,12 @@ fun KnowraMainApp(
     currentUser: AuthUser,
     onSignOut: () -> Unit,
     onDeleteAccount: () -> Unit,
-    homeViewModel: com.knowra.feature.home.presentation.HomeViewModel? = null,
-    profileViewModel: com.knowra.feature.profile.presentation.ProfileViewModel? = null,
+    homeViewModel: HomeViewModel? = null,
+    exploreViewModel: ExploreViewModel? = null,
+    libraryViewModel: LibraryViewModel? = null,
+    profileViewModel: ProfileViewModel? = null,
+    firstAction: AskStart? = null,
+    onFirstActionDone: () -> Unit = {},
     navController: NavHostController = rememberNavController(),
     startDestination: KnowraDestination = KnowraDestination.ASK_KNOWRA
 ) {
@@ -215,6 +253,14 @@ fun KnowraMainApp(
         null -> startDestination
         else -> KnowraDestination.entries.find { it.route == currentRoute } ?: KnowraDestination.ASK_KNOWRA
     }
+
+    LaunchedEffect(firstAction) {
+        if (firstAction != null) {
+            navController.openAskKnowra(firstAction)
+            onFirstActionDone()
+        }
+    }
+    if (profileViewModel != null) AskForNotifications(profileViewModel)
 
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
@@ -243,7 +289,17 @@ fun KnowraMainApp(
                     },
                     onOpenProfile = { navigateTo(KnowraDestination.PROFILE) }
                 )
-            }
+            },
+            // Ask Knowra has its own microphone. Everywhere else, this one starts a spoken conversation.
+            floatingActionButton = {
+                if (currentDestination != KnowraDestination.ASK_KNOWRA) KnowraMicButton(
+                    icon = Icons.Default.Mic,
+                    description = "Talk to Knowra",
+                    isActive = false,
+                    onClick = { navController.openAskKnowra(AskStart.Listen) }
+                )
+            },
+            floatingActionButtonPosition = FabPosition.Center
         ) { innerPadding ->
             KnowraNavHost(
                 navController = navController,
@@ -251,6 +307,8 @@ fun KnowraMainApp(
                 onSignOut = onSignOut,
                 onDeleteAccount = onDeleteAccount,
                 homeViewModel = homeViewModel,
+                exploreViewModel = exploreViewModel,
+                libraryViewModel = libraryViewModel,
                 profileViewModel = profileViewModel,
                 startDestination = startDestination,
                 modifier = Modifier
@@ -268,4 +326,23 @@ fun KnowraMainApp(
 private fun CloseMenuOnBack(drawerState: DrawerState) {
     val scope = rememberCoroutineScope()
     BackHandler(enabled = drawerState.isOpen) { scope.launch { drawerState.close() } }
+}
+
+/** The reminder can be turned on by voice as well, so the permission is asked for here and not in the profile. */
+@Composable
+private fun AskForNotifications(profileViewModel: ProfileViewModel) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+    val context = LocalContext.current
+    val settings by profileViewModel.settings.collectAsStateWithLifecycle()
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { isAllowed ->
+        if (!isAllowed) {
+            profileViewModel.setBriefingReminder(false)
+            Toast.makeText(context, "Knowra can't remind you. Allow notifications for it in your phone's settings.", Toast.LENGTH_LONG).show()
+        }
+    }
+    LaunchedEffect(settings.isBriefingReminderOn) {
+        val permission = Manifest.permission.POST_NOTIFICATIONS
+        val isAllowed = ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+        if (settings.isBriefingReminderOn && !isAllowed) launcher.launch(permission)
+    }
 }
